@@ -1644,7 +1644,8 @@ class TestWithInstalledRenderers(unittest.TestCase):
                           "gantt\n    dateFormat YYYY-MM-DD\n    axisFormat %d %b\n"
                           "    section Release\n    Release candidate :tR1, 2026-11-02, 20d\n")
         svg = res.svg.read_text(encoding="utf-8")
-        moved, n = re.subn(r'(id="[^"]*-tR1-text")', r'\1 transform="translate(0,0.5)"', svg)
+        # 10.9.8 writes `tR1-text`, 11 and 12 prefix the diagram id
+        moved, n = re.subn(r'(id="(?:[^"]*-)?tR1-text")', r'\1 transform="translate(0,0.5)"', svg)
         self.assertEqual(n, 1)
         path = temp_dir(self) / "moved.svg"
         path.write_text(moved, encoding="utf-8")

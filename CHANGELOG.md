@@ -28,7 +28,7 @@
 - **`plan_gantt.py` accepts `"status": "dropped"`**, in a JSON schedule and in the schedule block
   of a plan. A dropped task:
   - keeps the start and the length of its bar, and can lie on the critical path. Of the longest
-    paths, the critical path is the one with the fewest dropped tasks;
+    paths, the one with the fewest dropped tasks is critical; input order breaks a further tie;
   - blocks no dependent task: a task whose dependencies are each `done` or `dropped` is ready;
   - is never in the ready list;
   - counts 0 hours in the remaining hours, and no path of remaining work runs through it;

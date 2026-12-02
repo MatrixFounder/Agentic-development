@@ -766,10 +766,13 @@ class TestDroppedStatus(TempDirCase):
         # 133 px and 212 px, so the bar is 79 px and the shift 44.5 px. Its 3 h alone would
         # round to 80 px and a shift of 45 px.
         block = block_of(with_dropped(EXAMPLE, "O2"))
-        css = init_config(fences(block)[0])["themeCSS"]
+        cfg = init_config(fences(block)[0])
+        g = cfg["gantt"]
+        area = g["useWidth"] - g["leftPadding"] - g["rightPadding"]
+        self.assertEqual(area, 504)
         self.assertIn("[id$=-tO2-text].taskText { text-anchor: start !important; transform: "
-                      "translateX(44.5px); }", css)
-        self.assertEqual(math.floor(504 * 3 / 19 + 0.5) / 2 + 5, 45)
+                      "translateX(44.5px); }", cfg["themeCSS"])
+        self.assertEqual(math.floor(area * 3 / 19 + 0.5) / 2 + 5, 45)
 
     def test_the_axis_rounds_as_d3_does(self):
         # d3 multiplies the area by the ratio: 165 * 0.7 is 115.49999999999999, which rounds to

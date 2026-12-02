@@ -88,6 +88,14 @@ their fixes. D10 records those of cycle 2 (APPROVED, with findings).
   chain could hide a live chain of the same length. A plan with no dropped task keeps its block
   (D5): 3000 random plans gave the same block at HEAD and in the working tree. Rejected: keep
   input order.
+- D12, 2026-12-02, operator: a narrow review of the changes made after cycle 2, by the
+  orchestrator. D11 holds on 3000 random plans with dropped tasks: the chain is a longest path
+  with the fewest dropped tasks, checked against every longest path. The forward renders of
+  mermaid 12.1.0 run after `setup_renderers.sh --forward` (chrome-headless-shell 158.0.8127.91):
+  `docs/PLAN.md` passes in 10.9.8, 11.17.2, 11.17.2 dark and 12.1.0; no task label has a
+  `transform` attribute; a moved label has no box and starts 5 px right of its bar. The tests of
+  TC-10 pass on 10.9.8 and 12.1.0 once the attribute test reads the id form of 10.9.8. Fixed: that
+  test, the input-order tie in `gantt.md` and both changelogs, the area of the shift test.
 
 <!-- contract:requirements -->
 

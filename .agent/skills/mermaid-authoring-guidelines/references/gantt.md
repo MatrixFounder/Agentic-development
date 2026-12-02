@@ -37,6 +37,7 @@ no `after`.
 | today line | `todayMarker off` | the default line moves with the render date (C5) |
 | section | one contiguous section per stage | a repeated section labels the rows of another (G6) |
 | status | `done` for done, `active` for in progress, no tag otherwise | the settings line colours these three fills |
+| dropped | no status tag; a `themeCSS` rule of the chart names the bar by its id (§3) | a gantt has no tag for it and refuses `classDef` |
 | critical path | `crit` on the tasks the script computes | the red border keeps the status fill visible (G8) |
 | label | the task id and title, sanitized by the script | a colon cuts the label and the task id (G3) |
 
@@ -62,7 +63,7 @@ Both inputs take the same fields.
 | `stage` | string | the section title; a long one wraps (below the table) |
 | `est` | integer | the estimate in hours, at least 1 |
 | `deps` | list of ids | each id names a task of the plan |
-| `status` | `done`, `in-progress` or `not-started` | optional; a task without it has not started |
+| `status` | `done`, `in-progress`, `not-started` or `dropped` | optional; a task without it has not started |
 
 An `id` matches `^[A-Za-z0-9][A-Za-z0-9._-]*$`. It is not a gantt keyword such as `section`, and
 it does not start with `gantt`, `topAxis` or `inclusiveEndDates` followed by `.` or `-`. Keywords
@@ -93,6 +94,14 @@ A schedule block in a plan:
 - The framework's plan template writes `"status": "not-started"` for every task, and the develop
   workflows set `in-progress` and `done` (`skill-planning-format` §2.2). Its chart draws done and
   active bars from them and marks the critical path.
+- A task turns `dropped` on the operator's decision only (`skill-planning-format` §2.2). A dropped
+  task:
+  - keeps the start and the length of its bar, and can lie on the critical path. Of the longest
+    paths, the critical path is the one with the fewest dropped tasks;
+  - blocks no dependent task: a task whose dependencies are each `done` or `dropped` is ready;
+  - is never in the ready list;
+  - counts 0 hours in the remaining hours, and no path of remaining work runs through it;
+  - is not counted in `{done} of {n} tasks done`, nor named after `Also at zero slack:`.
 - The script never reads the plan's prose. A translated plan with the same block yields the same
   chart.
 - An invalid plan exits 1, and the message names the defect. Examples:
@@ -157,8 +166,11 @@ Between the markers, in this order:
 1. the caption;
 2. the `mermaid` fence;
 3. the legend;
-4. the ready list: tasks that are not done and whose dependencies are all done;
-5. the critical-path line: the critical tasks in order.
+4. the ready list: tasks that are neither done nor dropped and whose dependencies are each done
+   or dropped. Its heading names `dropped` only in a plan that holds a dropped task;
+5. the critical-path line: the critical tasks in order. Its `n` counts the critical tasks that are
+   not dropped: a path of dropped tasks only reads `0 of 0 tasks done`. `Also at zero slack:`
+   names the other tasks at zero slack that are not dropped.
 
 A region split with `--stages` opens with the stored stage groups,
 `<!-- plan-gantt-groups: [["Service", "Web"], ["Ops"]] -->`, and holds items 1 to 3 once per
@@ -284,6 +296,7 @@ The colours of the settings line reach the bars:
 | `done` | `#C8E6C9` | `#2E7D32` |
 | `active` | `#FFF3C4` | `#F9A825` |
 | `crit` | the fill of its status | `#C62828` |
+| dropped | a 2 px `#C62828` frame and both diagonals; the bar is transparent inside | none |
 
 - A label inside a bar is `#212121`.
 - Axis ticks, section titles, section bands and most labels outside a bar take the viewer's
@@ -297,6 +310,30 @@ The colours of the settings line reach the bars:
 
 `classDef` is a parse error in a gantt, in 11.17.2 and 10.9.8. The tags `done`, `active` and
 `crit` select the palette.
+
+A chart that draws a dropped bar appends rules to the `themeCSS` of its settings line. One rule
+draws its dropped bars and one their labels. One rule per dropped bar moves a centred label. A
+chart with no dropped bar keeps the settings line of `notation.json`.
+
+1. The bar: fill `#C62828`, no stroke, and a CSS mask that leaves the frame and the diagonals.
+2. The label: white with `mix-blend-mode: difference`, struck through.
+3. A label that mermaid centres in the bar (class `taskText`): `text-anchor: start`, moved by half
+   the bar width plus 5 px. It then starts where mermaid starts a label right of its bar.
+
+Each selector names the bar by its figure id: `t` plus the task id, each character outside
+`[A-Za-z0-9]` read as `x`. Task `145.4` is `#t145x4` (10.9.8) and `[id$=-t145x4]` (11.17.2 and
+12.1.0), which prefix the diagram's id. The label is `<bar id>-text`.
+
+- A label in a dropped bar reads on both pages: the render check passes in 10.9.8, 11.17.2 and
+  11.17.2 dark (2026-12-02, chrome-headless-shell 158.0.8127.36).
+- `measure_text.mjs` gives no box of its own to a label that a style sheet translates and does
+  not scale or turn; `gantt_overflow` bounds it by the figure's edge. A label that a style sheet
+  scales or turns keeps its bar as its box, and so does a label with a `transform` attribute.
+- A browser without CSS masks on SVG draws the bar filled `#C62828`, with its label struck through.
+  A viewer that ignores `themeCSS` draws a plain bar.
+
+**Why.** The centre of the bar is the crossing of the diagonals. A centred label measured 3.17:1
+there: cyan on `#C62828`.
 
 Contrast was measured on 2026-10-02 at 900 px, from the pixels of 2x screenshots. The inputs:
 

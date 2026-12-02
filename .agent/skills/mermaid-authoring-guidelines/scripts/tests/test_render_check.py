@@ -19,6 +19,7 @@ import io
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -1603,6 +1604,58 @@ class TestWithInstalledRenderers(unittest.TestCase):
         self.assertEqual([(c["label"], c["where"]) for c in res.metrics["clipped_labels"]],
                          [("R2", "its box")])
         self.assertIn("clipped_labels", [f["check"] for f in res.findings if f["severity"] == "fail"])
+
+    def test_a_label_a_style_sheet_translates_has_no_box(self):
+        # TASK 145 R9: plan_gantt.py moves the label centred in a dropped bar right of the bar.
+        # A label that a rule translates has no box, and `gantt_overflow` bounds it by the
+        # figure's edge. A label that a rule scales keeps its bar as its box.
+        def chart(rule):
+            css = "#tR1-text.taskText, [id$=-tR1-text].taskText { %s }" % rule
+            res = self.render('%%%%{init: {"gantt": {"barHeight": 16, "fontSize": 12}, '
+                              '"themeCSS": "%s"}}%%%%\n' % css
+                              + "gantt\n    dateFormat YYYY-MM-DD\n    axisFormat %d %b\n"
+                              "    section Release\n    Release candidate :tR1, 2026-11-02, 20d\n"
+                              "    Next :tR2, after tR1, 2d\n")
+            measure = json.loads(res.measure.read_text(encoding="utf-8"))
+            label = next(lab for lab in measure["labels"] if lab["text"] == "Release candidate")
+            self.assertRegex(label["cls"], r"\btaskText\b")
+            fails = [f["check"] for f in res.findings if f["severity"] == "fail"]
+            return label, res.metrics, fails
+
+        label, metrics, fails = chart("transform: translateX(40px);")
+        self.assertIsNone(label["box"])
+        self.assertEqual((label["clipped_px"], metrics["clipped_labels"]), (0, []))
+        self.assertEqual(metrics["gantt"]["overflow"], [])
+        label, metrics, fails = chart("transform: translateX(4000px);")
+        self.assertIsNone(label["box"])
+        self.assertEqual([o["reason"] for o in metrics["gantt"]["overflow"]],
+                         ["past the right edge"])
+        self.assertIn("gantt_overflow", fails)
+        self.assertNotIn("clipped_labels", fails)
+        label, metrics, fails = chart("transform: scale(3);")
+        self.assertIsNotNone(label["box"])
+        self.assertGreater(label["clipped_px"], sg.CLIP_TOL_PX)
+        self.assertIn("clipped_labels", fails)
+
+    def test_a_label_with_its_own_transform_keeps_its_box(self):
+        # TASK 145 R9: the exemption is for a style sheet. A `transform` attribute, as a later
+        # mermaid might place a label, also sets the computed `transform`; the label keeps its box.
+        res = self.render('%%{init: {"gantt": {"barHeight": 16, "fontSize": 12}}}%%\n'
+                          "gantt\n    dateFormat YYYY-MM-DD\n    axisFormat %d %b\n"
+                          "    section Release\n    Release candidate :tR1, 2026-11-02, 20d\n")
+        svg = res.svg.read_text(encoding="utf-8")
+        moved, n = re.subn(r'(id="[^"]*-tR1-text")', r'\1 transform="translate(0,0.5)"', svg)
+        self.assertEqual(n, 1)
+        path = temp_dir(self) / "moved.svg"
+        path.write_text(moved, encoding="utf-8")
+        code, out, err = rc._run(rc.measure_command(self.renderer, path, path.with_suffix(".png"),
+                                                    "white", NOTATION),
+                                 rc.MEASURE_TIMEOUT_S, self.renderer.root)
+        self.assertEqual(code, 0, err)
+        label = next(lab for lab in json.loads(out)["labels"]
+                     if lab["text"] == "Release candidate")
+        self.assertRegex(label["cls"], r"\btaskText\b")
+        self.assertIsNotNone(label["box"])
 
     def test_one_small_label_fails_legibility(self):
         # RG-02, R3: four 16 px labels set the most common size, so only the smallest text

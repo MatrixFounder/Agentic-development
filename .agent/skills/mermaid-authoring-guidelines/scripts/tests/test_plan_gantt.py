@@ -19,6 +19,7 @@ import copy
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import shlex
@@ -650,6 +651,260 @@ class TestSettings(unittest.TestCase):
         with self.assertRaises(RuntimeError) as ctx:
             pg.render_block(tasks, pg.schedule(tasks), None, notation_with(bad))
         self.assertIn("themeCSS", str(ctx.exception))
+
+
+def with_dropped(data, *ids):
+    """A copy of *data* whose tasks *ids* hold the status `dropped`."""
+    data = copy.deepcopy(data)
+    for t in data["tasks"]:
+        if t["id"] in ids:
+            t["status"] = "dropped"
+    return data
+
+
+class TestDroppedStatus(TempDirCase):
+    """TASK 145: a dropped task keeps its bar, blocks no dependent task, counts no remaining hours,
+    and its chart crosses the bar out with a `themeCSS` rule named by the bar's id."""
+
+    def setUp(self):
+        super().setUp()
+        # W2 is on the critical path B2 -> B3 -> W2 -> W3 -> O3; O1 is not, and O2 waits for it.
+        self.data = with_dropped(EXAMPLE, "W2", "O1")
+        self.tasks = tasks_of(self.data)
+        self.sched = pg.schedule(self.tasks)
+        self.block = pg.render_block(self.tasks, self.sched)
+        self.fence = fences(self.block)[0]
+        self.cfg = init_config(self.fence)
+        self.base = pg._gantt_settings(pg.load_notation())
+
+    def test_bars_keep_their_place(self):
+        self.assertEqual(self.sched.es, EXPECTED_ES)
+        self.assertEqual(self.sched.critical, EXPECTED_CRITICAL)
+        rows, _ = chart_signature(self.fence)
+        self.assertEqual({fid: (int(s), d) for _, fid, _, s, d in rows if fid in ("tW2", "tO1")},
+                         {"tW2": (8, "4ms"), "tO1": (3, "4ms")})
+
+    def test_a_dropped_bar_carries_no_status_tag(self):
+        rows, _ = chart_signature(self.fence)
+        tags = {fid: set(t) for _, fid, t, _, _ in rows}
+        self.assertEqual(tags["tW2"], {"crit"})  # on the critical path
+        self.assertEqual(tags["tO1"], set())
+
+    def test_a_dropped_dependency_blocks_nothing(self):
+        # W3 waits only for W2 and O2 only for O1, both dropped; the dropped tasks are not ready.
+        self.assertEqual(self.sched.ready, ["B3", "W3", "O2"])
+        self.assertIn("- **W3** Order history page — 3 h, critical path", self.block)
+        self.assertIn("- **O2** Mail relay — 3 h, slack 2 h", self.block)
+        self.assertNotIn("- **W2**", self.block)
+        self.assertNotIn("- **O1**", self.block)
+
+    def test_a_dropped_task_counts_no_hours_and_is_not_in_n(self):
+        # remaining: B3 4, W2 0 -> W3 7; O1 0 -> O2 3 -> B4 max(4, 3) + 3 = 7; O3 max(7, 7, 0) + 4
+        self.assertEqual(pg._remaining_hours(self.tasks), 11)
+        self.assertTrue(self.block.endswith(
+            "Critical path — 19 h by estimates, 1 of 4 tasks done, 11 h remaining: "
+            "B2 → B3 → W2 → W3 → O3."))
+
+    def test_a_dropped_status_alone_gives_the_status_line(self):
+        block = block_of(with_dropped(without_status(EXAMPLE), "O1"))
+        self.assertTrue(block.endswith(
+            "Critical path — 19 h by estimates, 0 of 5 tasks done, 19 h remaining: "
+            "B2 → B3 → W2 → W3 → O3."))
+
+    def test_the_rules_follow_the_css_of_notation(self):
+        css = self.cfg["themeCSS"]
+        self.assertTrue(css.startswith(self.base["themeCSS"] + " "))
+        rules = re.findall(r"([^{}]+?) \{ ([^{}]+?) \}", css[len(self.base["themeCSS"]) + 1:])
+        self.assertEqual([sel for sel, _ in rules], [
+            "#tW2, [id$=-tW2], #tO1, [id$=-tO1]",
+            " #tW2-text, [id$=-tW2-text], #tO1-text, [id$=-tO1-text]",
+            " #tW2-text.taskText, [id$=-tW2-text].taskText",
+            " #tO1-text.taskText, [id$=-tO1-text].taskText"])
+        bar_css, label_css = rules[0][1], rules[1][1]
+        self.assertEqual(label_css, "fill: #ffffff !important; mix-blend-mode: difference; "
+                                    "text-decoration: line-through;")
+        for part in ("fill: #C62828 !important;", "stroke: none !important;",
+                     "mask-image: linear-gradient(to top right, ",
+                     "linear-gradient(to bottom right, ", "-webkit-mask-image: ",
+                     "mask-size: 100% 100%, 100% 100%, 100% 2px, 100% 2px, 2px 100%, 2px 100%;",
+                     "mask-position: 0 0, 0 0, top, bottom, left, right;",
+                     "mask-repeat: no-repeat;"):
+            with self.subTest(part=part):
+                self.assertIn(part, bar_css)
+        self.assertEqual(bar_css.count("linear-gradient("), 12)  # 6 layers, with and without prefix
+        # 504 px for 19 h: W2 from round(212.2) = 212 to round(318.3) = 318, O1 from 80 to 186;
+        # each label moves half its 106 px bar plus the 5 px mermaid leaves right of a bar.
+        for _, body in rules[2:]:
+            self.assertEqual(body, "text-anchor: start !important; transform: translateX(58px);")
+
+    def test_the_shift_follows_the_rounded_bar_ends(self):
+        # A chart of stage Two alone: its axis runs from hour 1 to hour 4. C, dropped, lasts
+        # hours 1 to 2, so its bar runs from 0 px to round(area / 3) px. Measured from hour 0, its
+        # ends would round to other pixels and give another shift (110 px).
+        data = {"schema": pg.SCHEMA, "tasks": [
+            {"id": "A", "title": "First", "stage": "One", "est": 1, "deps": []},
+            {"id": "B", "title": "Second", "stage": "Two", "est": 3, "deps": ["A"]},
+            {"id": "C", "title": "Third", "stage": "Two", "est": 1, "deps": ["A"],
+             "status": "dropped"}]}
+        tasks = tasks_of(data)
+        out = pg.render_charts(tasks, pg.schedule(tasks), [["Two"]])
+        cfg = init_config(fences(out.text)[0])
+        g = cfg["gantt"]
+        area = g["useWidth"] - g["leftPadding"] - g["rightPadding"]
+        lo, hi = 1, 4
+
+        def axis(hours, origin):  # d3 `rangeRound`: area * ((x - lo) / span), rounded half up
+            return math.floor(area * ((hours - origin) / (hi - lo)) + 0.5)
+
+        shift = (axis(2, lo) - axis(1, lo)) / 2 + 5
+        self.assertNotEqual(shift, (axis(2, 0) - axis(1, 0)) / 2 + 5)
+        self.assertIn(f"[id$=-tC-text].taskText {{ text-anchor: start !important; transform: "
+                      f"translateX({shift:g}px); }}", cfg["themeCSS"])
+
+    def test_the_shift_rounds_each_bar_end(self):
+        # O2, dropped, runs from hour 5 to hour 8 of the 19 h axis, 504 px: its ends round to
+        # 133 px and 212 px, so the bar is 79 px and the shift 44.5 px. Its 3 h alone would
+        # round to 80 px and a shift of 45 px.
+        block = block_of(with_dropped(EXAMPLE, "O2"))
+        css = init_config(fences(block)[0])["themeCSS"]
+        self.assertIn("[id$=-tO2-text].taskText { text-anchor: start !important; transform: "
+                      "translateX(44.5px); }", css)
+        self.assertEqual(math.floor(504 * 3 / 19 + 0.5) / 2 + 5, 45)
+
+    def test_the_axis_rounds_as_d3_does(self):
+        # d3 multiplies the area by the ratio: 165 * 0.7 is 115.49999999999999, which rounds to
+        # 115; 7 * 165 / 10 is 115.5, which would round to 116. A tie rounds up.
+        self.assertEqual(pg._axis_px(7, 0, 10, 165), 115)
+        self.assertEqual(pg._axis_px(1, 0, 2, 5), 3)
+        self.assertEqual(pg._axis_px(3, 3, 12, 496), 0)
+        self.assertEqual(pg._axis_px(15, 3, 12, 496), 496)
+
+    def test_no_path_of_remaining_work_runs_through_a_dropped_task(self):
+        # A (5 h, not started) -> B (dropped) -> C (2 h): B blocks nothing, so C is ready now and
+        # does not wait for A. 5 h remain (A), not 7 h (A, then C).
+        data = {"schema": pg.SCHEMA, "tasks": [
+            {"id": "A", "title": "a", "stage": "s", "est": 5, "deps": []},
+            {"id": "B", "title": "b", "stage": "s", "est": 3, "deps": ["A"], "status": "dropped"},
+            {"id": "C", "title": "c", "stage": "s", "est": 2, "deps": ["B"]}]}
+        tasks = tasks_of(data)
+        self.assertEqual(pg.schedule(tasks).ready, ["A", "C"])
+        self.assertEqual(pg._remaining_hours(tasks), 5)
+        self.assertTrue(block_of(data).endswith(
+            "Critical path — 10 h by estimates, 0 of 2 tasks done, 5 h remaining: A → B → C."))
+
+    def test_a_dropped_task_at_zero_slack_is_not_named(self):
+        data = {"schema": pg.SCHEMA, "tasks": [
+            {"id": "A", "title": "a", "stage": "s", "est": 2, "deps": []},
+            {"id": "B", "title": "b", "stage": "s", "est": 2, "deps": [], "status": "dropped"}]}
+        tasks = tasks_of(data)
+        sched = pg.schedule(tasks)
+        self.assertEqual(pg._backward_pass(tasks, ["A", "B"], sched.es, sched.ef),
+                         {"A": 0, "B": 0})  # both at zero slack; the path is A
+        self.assertTrue(block_of(data).endswith(
+            "Critical path — 2 h by estimates, 0 of 1 tasks done, 2 h remaining: A."))
+
+    def test_a_tie_goes_to_the_chain_with_fewer_dropped_tasks(self):
+        # A, dropped, and B are equally long; A comes first, yet B is the critical path (D11).
+        data = {"schema": pg.SCHEMA, "tasks": [
+            {"id": "A", "title": "a", "stage": "s", "est": 2, "deps": [], "status": "dropped"},
+            {"id": "B", "title": "b", "stage": "s", "est": 2, "deps": []}]}
+        block = block_of(data)
+        self.assertTrue(block.endswith(
+            "Critical path — 2 h by estimates, 0 of 1 tasks done, 2 h remaining: B."), block)
+        rows, _ = chart_signature(fences(block)[0])
+        self.assertEqual({fid: set(t) for _, fid, t, _, _ in rows}, {"tA": set(), "tB": {"crit"}})
+
+    def test_the_tie_counts_the_dropped_tasks_of_the_whole_chain(self):
+        # Both chains end in a live task; D1 -> L1 holds a dropped task, L2 -> L3 none. A choice
+        # step by step would take L1, the first of the two ends, and then D1.
+        data = {"schema": pg.SCHEMA, "tasks": [
+            {"id": "D1", "title": "d", "stage": "s", "est": 2, "deps": [], "status": "dropped"},
+            {"id": "L1", "title": "a", "stage": "s", "est": 2, "deps": ["D1"]},
+            {"id": "L2", "title": "b", "stage": "s", "est": 2, "deps": []},
+            {"id": "L3", "title": "c", "stage": "s", "est": 2, "deps": ["L2"]}]}
+        self.assertEqual(pg.schedule(tasks_of(data)).critical, ["L2", "L3"])
+        self.assertTrue(block_of(data).endswith(
+            "Critical path — 4 h by estimates, 0 of 2 tasks done, 4 h remaining: L2 → L3. "
+            "Also at zero slack: L1."))
+        undropped = copy.deepcopy(data)
+        del undropped["tasks"][0]["status"]
+        self.assertEqual(pg.schedule(tasks_of(undropped)).critical, ["D1", "L1"])  # input order
+
+    def test_a_path_of_dropped_tasks_only(self):
+        data = {"schema": pg.SCHEMA, "tasks": [
+            {"id": "A", "title": "a", "stage": "s", "est": 2, "deps": [], "status": "dropped"},
+            {"id": "B", "title": "b", "stage": "s", "est": 1, "deps": [], "status": "done"}]}
+        block = block_of(data)
+        self.assertTrue(block.endswith(
+            "Critical path — 2 h by estimates, 0 of 0 tasks done, 0 h remaining: A."), block)
+        self.assertNotIn("zero slack", block)
+
+    def test_the_ready_heading_names_dropped_dependencies(self):
+        self.assertIn("Ready to start — every dependency done or dropped:", self.block)
+        self.assertIn("Ready to start — every dependency done:", block_of(EXAMPLE))
+
+    def test_the_merged_line_is_sanitizer_safe(self):
+        self.assertEqual(pg._setting_problems(self.cfg), [])
+        for unsafe in ("<", ">", "url(data:", "'", "%%", "}%%", "\n"):
+            self.assertNotIn(unsafe, self.cfg["themeCSS"])
+        depth = 0
+        for ch in self.cfg["themeCSS"]:
+            depth += {"{": 1, "}": -1}.get(ch, 0)
+            self.assertGreaterEqual(depth, 0)
+        self.assertEqual(depth, 0)
+
+    def test_a_chart_without_a_dropped_bar_keeps_the_settings_line(self):
+        for data in (EXAMPLE, without_status(EXAMPLE)):
+            with self.subTest(status="status" in data["tasks"][0]):
+                self.assertEqual(init_config(fences(block_of(data))[0])["themeCSS"],
+                                 self.base["themeCSS"])
+                self.assertNotIn("red cross", block_of(data))
+
+    def test_only_the_drawn_stages_add_rules(self):
+        out = pg.render_charts(self.tasks, self.sched,
+                               [["Stage 1 — Backend"], ["Stage 2 — Web client"],
+                                ["Stage 3 — Operations"]])
+        charts = out.text.split("**Plan chart: ")[1:]
+        css = [init_config(fences(c)[0])["themeCSS"] for c in charts]
+        self.assertEqual(css[0], self.base["themeCSS"])
+        self.assertIn("#tW2, [id$=-tW2] {", css[1])
+        self.assertNotIn("tO1", css[1])
+        self.assertIn("#tO1, [id$=-tO1] {", css[2])
+        self.assertNotIn("red cross", charts[0])
+        self.assertIn("red cross — dropped", charts[1])
+
+    def test_the_legend_names_the_cross(self):
+        legend = next(p for p in self.block.split("\n\n") if p.startswith("Legend: "))
+        self.assertIn("white fill — not started · red cross — dropped · red border", legend)
+
+    def test_an_id_with_punctuation_gives_a_plain_selector(self):
+        data = {"schema": pg.SCHEMA, "tasks": [
+            {"id": "2.1", "title": "a", "stage": "s", "est": 1, "deps": []},
+            {"id": "2-2", "title": "b", "stage": "s", "est": 1, "deps": ["2.1"],
+             "status": "dropped"}]}
+        css = init_config(fences(block_of(data))[0])["themeCSS"]
+        self.assertIn(" #t2x2, [id$=-t2x2] {", css)
+        self.assertIn(" #t2x2-text, [id$=-t2x2-text] {", css)
+
+    def test_a_markdown_plan_with_a_dropped_task(self):
+        plan = self.write("PLAN.md", markdown_plan(self.data))
+        self.assertEqual({t.id for t in pg.load_tasks(plan) if t.status == "dropped"},
+                         {"W2", "O1"})
+        self.assertEqual(pg.main([str(plan), "--write", str(plan)]), pg.EXIT_OK)
+        self.assertEqual(pg.main([str(plan), "--check", str(plan)]), pg.EXIT_OK)
+        self.assertIn("red cross — dropped", plan.read_text(encoding="utf-8"))
+
+    def test_another_word_is_still_unknown(self):
+        data = copy.deepcopy(EXAMPLE)
+        data["tasks"][0]["status"] = "cancelled"
+        with self.assertRaises(pg.PlanError) as ctx:
+            pg.validate_tasks(tasks_of(data))
+        self.assertIn("task B1: unknown status 'cancelled'; expected one of done, in-progress, "
+                      "not-started, dropped", str(ctx.exception))
+        plan = self.write("plan.json", json.dumps(data))
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(pg.main([str(plan)]), pg.EXIT_FAIL)
+        self.assertIn("unknown status 'cancelled'", err.getvalue())
 
 
 class TestLabels(unittest.TestCase):

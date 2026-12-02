@@ -2,7 +2,7 @@
 name: skill-planning-format
 description: Standards for Development Plans (PLAN.md) and Detailed Task Descriptions (TASK.md).
 tier: 1
-version: 1.6
+version: 1.7
 ---
 
 # Planning Output Format
@@ -76,11 +76,19 @@ and the task's checklist (TASK 110 R8, TASK 140). The executor is the agent that
 and was not dispatched to that task. It runs the task inline, through a develop workflow, or
 through developer and reviewer subagents, one chain or several at once. An orchestrator is the
 executor of each task it starts. A subagent that it dispatches to one task may itself run a
-develop workflow (step 7). `plan_gantt.py` draws `done` and `in-progress` bars from the status.
+develop workflow (step 7). `plan_gantt.py` draws `done`, `in-progress` and `dropped` bars from
+the status.
 
 1. A task turns `in-progress` when it starts and `done` when its review approves it. A task
    entered again after `done`, to be fixed, turns `in-progress`. A failure path leaves the status
    as it is.
+
+   A task turns `dropped` on the operator's decision only. No agent drops a task on its own
+   judgement, also when the task fails or its review rejects it. The executor records the
+   operator's decision and runs the two commands of step 2. A dropped task keeps its bar, blocks
+   no dependent task and counts no remaining hours (`mermaid-authoring-guidelines`
+   `references/gantt.md` §1.3). No executor starts a dropped task: a run over the tasks of a
+   plan skips it. A dropped task turns `in-progress` again on the operator's decision only.
 2. A status edit changes the value. After each edit, run
    `python3 .agent/skills/mermaid-authoring-guidelines/scripts/plan_gantt.py docs/PLAN.md --write docs/PLAN.md`,
    then the same with `--check docs/PLAN.md` in place of `--write docs/PLAN.md`. A step that leaves

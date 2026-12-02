@@ -16,6 +16,63 @@
 
 ## 🇺🇸 English Version (Primary)
 
+### **v3.57.0 — A plan task can be dropped, and the plan chart crosses its bar out (TASK 145)**
+
+#### Added
+
+- **The plan status `dropped`** (`skill-planning-format` v1.6 → v1.7, §2.2 step 1). A task turns
+  `dropped` on the operator's decision only: no agent drops a task on its own judgement. The
+  executor records the decision and runs `plan_gantt.py --write` and `--check`. No executor
+  starts a dropped task: a run over the tasks of a plan skips it. A dropped task turns
+  `in-progress` again on the operator's decision only.
+- **`plan_gantt.py` accepts `"status": "dropped"`**, in a JSON schedule and in the schedule block
+  of a plan. A dropped task:
+  - keeps the start and the length of its bar, and can lie on the critical path. Of the longest
+    paths, the critical path is the one with the fewest dropped tasks;
+  - blocks no dependent task: a task whose dependencies are each `done` or `dropped` is ready;
+  - is never in the ready list;
+  - counts 0 hours in the remaining hours, and no path of remaining work runs through it;
+  - is not counted in `{done} of {n} tasks done`, nor named after `Also at zero slack:`.
+- **The plan chart crosses a dropped bar out in red.** A gantt has no tag for it and refuses
+  `classDef`. The chart therefore appends rules to the `themeCSS` of its settings line, and each
+  rule names a bar by its figure id. For task `145.4` it is `#t145x4` in mermaid 10.9.8 and
+  `[id$=-t145x4]` in 11 and 12.
+  - The bar: a 2 px `#C62828` frame and both diagonals, drawn by a CSS mask. The bar is
+    transparent inside.
+  - The label: struck through, white with `mix-blend-mode: difference`. It reads on the light and
+    the dark page.
+  - A label that mermaid centres in the bar moves right of the bar, off the crossing of the
+    diagonals.
+
+  The legend names `red cross — dropped`, and the heading of the ready list names dropped
+  dependencies, only where the chart or the plan holds a dropped task. A plan with no dropped task
+  gets the block of v3.56.4 byte for byte, so `--check` keeps existing plans current.
+
+#### Changed
+
+- **`measure_text.mjs` gives no box to a gantt label that a style sheet translates**, one whose
+  computed `transform` is a translation and nothing else. Before, it took the bar as the box of
+  every centred label, and `render_check.py` reported the moved label of a dropped bar as
+  `clipped_labels`. `gantt_overflow` still bounds such a label by the figure's edge. A label that
+  a style sheet scales or turns keeps its bar as its box, and so does a label with a `transform`
+  attribute of its own.
+  - The stored render evidence is rendered again under the new instrument hashes:
+    `references-geometry.json`, `paired-examples-geometry.json` and `plan-example-geometry.json`.
+    0 of 541 verdict values moved, and every metric value stayed. The renders ran in
+    chrome-headless-shell 158.0.8127.36.
+- **The surfaces name the status.** `references/gantt.md` §1.2, §1.3, §1.5 and §3 state the status,
+  its schedule semantics and its drawing. `plan-review-checklist` (v1.4 → v1.5): no task of a new
+  plan is `dropped`. The plan template names the operator's decision.
+- **The plan of TASK 145 is a model plan** with done, in-progress and dropped tasks, and both
+  cases of a dropped bar: its label centred in the bar, and its label outside. It is `docs/PLAN.md` until the next task
+  archives it as `docs/plans/plan-145-plan-status-dropped.md`.
+
+#### Notes
+
+- The renders ran in chrome-headless-shell only. A browser without CSS masks on SVG draws a
+  dropped bar filled `#C62828`, with its label struck through. A viewer that ignores `themeCSS`
+  draws a plain bar.
+
 ### **v3.56.4 — The Mermaid renderers run the mermaid-cli releases that fix GHSA-fjh9-vh7p-qj59 (TASK 144)**
 
 #### Fixed

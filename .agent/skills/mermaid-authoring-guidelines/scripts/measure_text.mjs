@@ -17,7 +17,10 @@
 // points, as svg_geometry.py cuts it; a cut never splits a surrogate pair (TASK 122).
 //
 // Geometry. `bbox` is where the glyphs end; `box` the space mermaid reserved for them: the
-// foreignObject of an HTML label, the rectangle of a note, an actor or a gantt bar.
+// foreignObject of an HTML label, the rectangle of a note, an actor or a gantt bar. A gantt label
+// that a style sheet moves (a computed `transform` that is a translation and nothing else) has no
+// `box`: it no longer lies where mermaid put it, as plan_gantt.py moves the label of a dropped bar
+// (TASK 145). A label scaled or turned by a style sheet keeps the bar as its `box`.
 // svg_geometry.py uses `bbox` for title crossings and `bbox` beyond `box` (`clipped_px`, the
 // largest overrun on any side) for clipped labels. A rectangle drawn at an angle (a gantt
 // milestone: CSS `rotate(45deg) scale(0.8)`) has as `box` the axis-aligned box of its corners,
@@ -161,6 +164,16 @@ function measureInPage() {
     const xs = ps.map((p) => p[0]);
     const ys = ps.map((p) => p[1]);
     return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  };
+  // True when a style sheet moves *el* and does nothing else: its computed `transform` is a
+  // translation other than zero, and *el* has no `transform` attribute. The computed value holds
+  // that attribute too; a label that mermaid placed by one keeps its bar as its box.
+  const translatedOnly = (el) => {
+    if (el.hasAttribute("transform")) return false;
+    const t = getComputedStyle(el).transform;
+    if (!t || t === "none") return false;
+    const m = new DOMMatrixReadOnly(t);
+    return m.is2D && m.a === 1 && m.b === 0 && m.c === 0 && m.d === 1 && (m.e !== 0 || m.f !== 0);
   };
   const boxOf = (el) => {
     const b = el.getBBox();
@@ -527,7 +540,7 @@ function measureInPage() {
       shape = parent && parent.querySelector("rect.actor");
     } else if (/\btaskText/.test(cls)) {
       kind = "task";
-      if (/\btaskText\b/.test(cls) && el.id && el.id.endsWith("-text")) {
+      if (/\btaskText\b/.test(cls) && el.id && el.id.endsWith("-text") && !translatedOnly(el)) {
         shape = document.getElementById(el.id.slice(0, -5));
       }
     } else if (/\bsectionTitle\b/.test(cls)) {

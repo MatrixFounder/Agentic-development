@@ -5,12 +5,14 @@ The chart is a critical-path early-start schedule with no calendar. One estimate
 one millisecond (`dateFormat x`, durations `Nms`, `axisFormat %Q`). Each bar starts at a numeric
 start the script computes; the block never uses `after`, because mermaid drops an `after`
 dependency declared below the dependent task without a diagnostic. Sections are stages, statuses
-are `done` / `active` / plain, and `crit` marks the critical path the script computes.
+are `done` / `active` / plain, and `crit` marks the critical path the script computes. A dropped bar
+is plain in the fence; a `themeCSS` rule of its chart crosses it out in red (TASK 145).
 
 Inputs (TASK R8.1, D19)
   * a JSON file: {"schema": "plan-schedule/v1", "tasks": [{"id", "title", "stage", "est", "deps"}]}
     `est` is an integer number of hours; `deps` a list of task ids; `status` is optional:
-    "done" | "in-progress" | "not-started". A task without `status` is not started.
+    "done" | "in-progress" | "not-started" | "dropped". A task without `status` is not started.
+    A dropped task keeps its bar, blocks no dependent task and counts no remaining hours.
   * a Markdown plan holding exactly one JSON block of the same schema, `status` optional there
     too, in the fenced block that follows the anchor `<!-- contract:schedule -->`. The framework's
     plan template writes `not-started`, and the executor of each task sets the status (TASK 110 R8,
@@ -149,7 +151,11 @@ _GROUPS_ESCAPE_RE = re.compile("[<>\x7f-\x9f\u2028\u2029\ud800-\udfff]")
 #: A plan of fewer tasks gets no chart: the region between the markers stays empty (TASK R8.5).
 MIN_TASKS = 8
 
-STATUSES = ("done", "in-progress", "not-started")
+STATUSES = ("done", "in-progress", "not-started", "dropped")
+#: The status of a task that will not be done; only the operator sets it (TASK 145 D4).
+DROPPED = "dropped"
+#: Statuses that block no dependent task and count no remaining hours.
+CLOSED = ("done", DROPPED)
 TOP_KEYS = ("schema", "tasks")
 TASK_KEYS = ("id", "title", "stage", "est", "deps")
 TASK_KEYS_OPTIONAL = ("status",)
@@ -212,6 +218,31 @@ UNSAFE_SETTING_TEXT = ("<", ">", "url(data:", "'", "%%")
 #: A key whose value mermaid sanitizes as CSS (`key.includes(...)`, as mermaid tests it).
 CSS_KEY_PARTS = ("themeCSS", "fontFamily", "altFontFamily")
 
+# A dropped bar (TASK 145 R4). A gantt has no tag for it and refuses `classDef`, so the rule names
+# the bar by its figure id `<fid>` (`figure_id`: `t` plus the task id, each character outside
+# [A-Za-z0-9] read as `x`): `<fid>` in mermaid 10.9.8, `<svg id>-<fid>` in 11 and 12, and the label
+# `<bar id>-text`. The mask leaves a 2 px frame and both diagonals of the red fill visible. The
+# label is drawn white with `mix-blend-mode: difference`, so it reads on the light and the dark page
+# where the masked bar shows the page through. A label that mermaid centres in the bar (class
+# `taskText`) would sit on the crossing of the diagonals; its rule moves it to where mermaid draws a
+# label right of its bar: `text-anchor: start` at the bar's end plus LABEL_GAP_PX.
+_DIAGONAL = ("transparent calc(50% - 1px), #000 calc(50% - 1px), #000 calc(50% + 1px), "
+             "transparent calc(50% + 1px)")
+_DROPPED_MASK = (f"linear-gradient(to top right, {_DIAGONAL}), "
+                 f"linear-gradient(to bottom right, {_DIAGONAL}), "
+                 + ", ".join(["linear-gradient(#000, #000)"] * 4))
+_DROPPED_MASK_SIZE = "100% 100%, 100% 100%, 100% 2px, 100% 2px, 2px 100%, 2px 100%"
+_DROPPED_MASK_POSITION = "0 0, 0 0, top, bottom, left, right"
+DROPPED_BAR_CSS = " ".join(
+    ["fill: #C62828 !important; stroke: none !important;"]
+    + [f"{prefix}mask-{prop}: {value};" for prefix in ("-webkit-", "")
+       for prop, value in (("image", _DROPPED_MASK), ("size", _DROPPED_MASK_SIZE),
+                           ("position", _DROPPED_MASK_POSITION), ("repeat", "no-repeat"))])
+DROPPED_LABEL_CSS = ("fill: #ffffff !important; mix-blend-mode: difference; "
+                     "text-decoration: line-through;")
+#: mermaid draws a label right of its bar this far from the bar's end (10.9.8, 11.17.2, 12.1.0).
+LABEL_GAP_PX = 5
+
 # Layout (research r4 §4.8). Text width is estimated from characters, never measured, so the
 # script needs no browser and gives one result for one input on every machine.
 CHAR_EM = 0.6  # average glyph width in em; measured 0.48-0.51 em for mermaid's default font stack
@@ -239,8 +270,10 @@ TEXT = {
     "legend_done": "green fill — done",
     "legend_active": "amber fill — in progress",
     "legend_waiting": "white fill — not started",
+    "legend_dropped": "red cross — dropped",
     "legend_crit": "red border — critical path",
     "ready_head": "Ready to start — every dependency done:",
+    "ready_head_dropped": "Ready to start — every dependency done or dropped:",
     "ready_none": "Ready to start: none.",
     "ready_item": "- **{id}** {title} — {est} h, {where}",
     "on_cp": "critical path",
@@ -277,7 +310,7 @@ class Schedule:
     es: dict  # id -> earliest start (hours)
     ef: dict  # id -> earliest finish (hours)
     critical: list  # ids on the critical path, in order
-    ready: list  # ids whose dependencies are all done and which are not done themselves
+    ready: list  # ids whose dependencies are all done or dropped, and which are neither
     span: int  # hours from the first start to the last finish
     slack: dict = field(default_factory=dict)  # id -> total float (hours); 0 on a longest path
 
@@ -469,8 +502,31 @@ def load_tasks(path: Path) -> list:
 
 def figure_id(task_id: str) -> str:
     """Return the mermaid id of a task: `t` plus the id, each character outside [A-Za-z0-9]
-    replaced by `x`. Nothing references it; it names the bar in the SVG."""
+    replaced by `x`. It names the bar in the SVG; the rule of a dropped bar selects it."""
     return "t" + re.sub(r"[^A-Za-z0-9]", "x", task_id)
+
+
+def _dropped_css(bars: list) -> str:
+    """Return the `themeCSS` rules of the dropped bars *bars*, pairs (fid, bar width in px): one
+    rule crosses the bars out, one strikes their labels, and one per bar moves a label centred in
+    the bar to the right of it. Each element is selected as `#<fid>…` (mermaid 10.9.8) and
+    `[id$=-<fid>…]` (11 and 12); a fid holds `[A-Za-z0-9]` only, so no selector needs quoting."""
+    fids = [f for f, _ in bars]
+    rules = [", ".join(f"#{f}, [id$=-{f}]" for f in fids) + f" {{ {DROPPED_BAR_CSS} }}",
+             ", ".join(f"#{f}-text, [id$=-{f}-text]" for f in fids) + f" {{ {DROPPED_LABEL_CSS} }}"]
+    for f, px in bars:
+        shift = f"{px / 2 + LABEL_GAP_PX:.1f}".rstrip("0").rstrip(".")
+        rules.append(f"#{f}-text.taskText, [id$=-{f}-text].taskText {{ text-anchor: start "
+                     f"!important; transform: translateX({shift}px); }}")
+    return " ".join(rules)
+
+
+def _axis_px(hours: int, lo: int, span: int, area: int) -> int:
+    """Return the x of *hours* on a chart whose bars run from *lo* over *span* hours, drawn *area*
+    px wide, as mermaid computes it: d3 `rangeRound` takes `Math.round(area * ((hours - lo) /
+    span))`, which rounds a half up. The operand order is d3's: `(hours - lo) * area / span`
+    rounds differently for some inputs, such as 7 h of 10 over 165 px."""
+    return math.floor(area * ((hours - lo) / span) + 0.5)
 
 
 def validate_tasks(tasks: list) -> None:
@@ -588,17 +644,24 @@ def schedule(tasks: list) -> Schedule:
         es[tid] = max((ef[d] for d in by_id[tid].deps), default=0)
         ef[tid] = es[tid] + by_id[tid].est
     makespan = max(ef.values())
-    # the critical path: the longest path to the latest-finishing task; ties go to input order
-    chain = [min((t for t in ef if ef[t] == makespan), key=index.__getitem__)]
-    while True:
-        cur = by_id[chain[-1]]
-        tight = [d for d in cur.deps if ef[d] == es[cur.id]]
-        if not tight:
-            break
-        chain.append(min(tight, key=index.__getitem__))
+    # the critical path: the longest path to the latest-finishing task. Among the longest paths
+    # the one with the fewest dropped tasks wins (TASK 145 D11); further ties go to input order.
+    # A plan with no dropped task counts 0 everywhere, so input order alone decides (D5).
+    tight = {tid: [d for d in by_id[tid].deps if ef[d] == es[tid]] for tid in order}
+    dropped_on = {}
+    for tid in order:
+        dropped_on[tid] = (int(by_id[tid].status == DROPPED)
+                           + min((dropped_on[d] for d in tight[tid]), default=0))
+
+    def pick(ids):
+        return min(ids, key=lambda tid: (dropped_on[tid], index[tid]))
+
+    chain = [pick(t for t in ef if ef[t] == makespan)]
+    while tight[chain[-1]]:
+        chain.append(pick(tight[chain[-1]]))
     chain.reverse()
     ready = [t.id for t in tasks
-             if t.status != "done" and all(by_id[d].status == "done" for d in t.deps)]
+             if t.status not in CLOSED and all(by_id[d].status in CLOSED for d in t.deps)]
     return Schedule(es={t.id: es[t.id] for t in tasks}, ef={t.id: ef[t.id] for t in tasks},
                     critical=chain, ready=ready, span=makespan - min(es.values()),
                     slack=_backward_pass(tasks, order, es, ef))
@@ -913,8 +976,14 @@ def _figure(tasks: list, sched: Schedule, stages: Optional[list], notation: dict
     gantt["rightPadding"] = right
     if len(shown) > TOP_AXIS_ABOVE_BARS:
         gantt["topAxis"] = True  # never the `topAxis` statement: it throws in 10.9 and 12.1
+    # mermaid maps [lo, hi] onto [0, area] and rounds each end of a bar to a whole pixel.
+    dropped = [(figure_id(t.id), _axis_px(sched.ef[t.id], lo, span, area)
+                - _axis_px(sched.es[t.id], lo, span, area))
+               for t in shown if t.status == DROPPED]
+    if dropped:  # a chart with no dropped bar keeps the `themeCSS` of notation.json (TASK 145 D5)
+        cfg["themeCSS"] = (cfg.get("themeCSS", "") + " " + _dropped_css(dropped)).strip()
     problems = _setting_problems(cfg)
-    if problems:  # pragma: no cover - the computed values are whole numbers and a boolean
+    if problems:  # pragma: no cover - whole numbers, a boolean and CSS of `[A-Za-z0-9]` ids
         raise RuntimeError("the merged gantt settings line: " + "; ".join(problems))
 
     subset = len(drawn) < len(known)
@@ -948,6 +1017,8 @@ def _figure(tasks: list, sched: Schedule, stages: Optional[list], notation: dict
         items.append(TEXT["legend_active"])
     if any(t.status == "not-started" for t in shown):
         items.append(TEXT["legend_waiting"])
+    if dropped:
+        items.append(TEXT["legend_dropped"])
     if any(t.id in critical for t in shown):
         items.append(TEXT["legend_crit"])
     return {"caption": f"**{_prose(caption_title)}.** {caption_body}", "fence": fence,
@@ -956,12 +1027,17 @@ def _figure(tasks: list, sched: Schedule, stages: Optional[list], notation: dict
 
 
 def _remaining_hours(tasks: list) -> int:
-    """The longest path when done tasks cost nothing."""
+    """The longest path of remaining work. A done task costs nothing. A dropped task costs
+    nothing and blocks no dependent task, so no path runs through it to its dependencies."""
     by_id = {t.id: t for t in tasks}
     rem = {}
     for tid in _topological_order(tasks):
         t = by_id[tid]
-        rem[tid] = max((rem[d] for d in t.deps), default=0) + (0 if t.status == "done" else t.est)
+        if t.status == DROPPED:
+            rem[tid] = 0
+        else:
+            rem[tid] = (max((rem[d] for d in t.deps), default=0)
+                        + (0 if t.status == "done" else t.est))
     return max(rem.values())
 
 
@@ -974,7 +1050,9 @@ def _status_lines(tasks: list, sched: Schedule) -> list:
     out = []
     ready = sorted(sched.ready, key=lambda tid: (slack.get(tid, 0), index[tid]))
     if ready:
-        out += [TEXT["ready_head"], ""]
+        # a plan with no dropped task keeps the heading it had before TASK 145 (D5)
+        head = "ready_head_dropped" if any(t.status == DROPPED for t in tasks) else "ready_head"
+        out += [TEXT[head], ""]
         for tid in ready:
             t = by_id[tid]
             where = TEXT["on_cp"] if tid in critical else TEXT["slack"].format(s=slack.get(tid, 0))
@@ -986,12 +1064,14 @@ def _status_lines(tasks: list, sched: Schedule) -> list:
         out.append(TEXT["ready_none"])
     chain = " → ".join(sched.critical)
     if any(t.status != "not-started" for t in tasks):
-        done = sum(1 for tid in sched.critical if by_id[tid].status == "done")
-        line = TEXT["cp_status"].format(h=sched.span, done=done, n=len(sched.critical),
+        kept = [tid for tid in sched.critical if by_id[tid].status != DROPPED]
+        done = sum(1 for tid in kept if by_id[tid].status == "done")
+        line = TEXT["cp_status"].format(h=sched.span, done=done, n=len(kept),
                                         rem=_remaining_hours(tasks), chain=chain)
     else:
         line = TEXT["cp"].format(h=sched.span, chain=chain)
-    also = [t.id for t in tasks if slack.get(t.id) == 0 and t.id not in critical]
+    also = [t.id for t in tasks
+            if slack.get(t.id) == 0 and t.id not in critical and t.status != DROPPED]
     if also:
         line += TEXT["cp_also"].format(ids=", ".join(also))
     return out + ["", line]

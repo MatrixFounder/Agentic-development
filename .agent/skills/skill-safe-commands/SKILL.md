@@ -2,7 +2,7 @@
 name: skill-safe-commands
 description: "Centralized list of commands safe for auto-execution without user approval. Single source of truth."
 tier: 0
-version: 1.5
+version: 1.6
 ---
 # Safe Commands Protocol
 
@@ -116,11 +116,15 @@ Commands are safe if they match these patterns:
 ## Implementation Guidelines
 
 ### For Agents (Runtime Behavior)
-When calling `run_command` in **ANY** environment:
+In a harness whose shell tool takes an approval flag (Antigravity's `run_command` takes
+`SafeToAutoRun`):
 1. Check whether the command matches a pattern above. The table names the same commands; it
    approves no command that no pattern matches.
 2. If match found → Set `SafeToAutoRun: true`.
 3. If no match → Set `SafeToAutoRun: false` (require approval).
+
+Where the harness decides approval from its own settings (Claude Code: `.claude/settings.json`),
+the agent sets no flag.
 
 > [!IMPORTANT]
 > **Symlink-following is the default for framework paths.** When listing or

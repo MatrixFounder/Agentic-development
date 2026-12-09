@@ -16,6 +16,64 @@
 
 ## 🇺🇸 English Version (Primary)
 
+### **v3.58.0 — The loaded prompts drop pressure wording, dead references and three contradictions (TASK 146)**
+
+A prompt audit of the configuration that loads into a session. The target is a model that follows
+an instruction literally: it applies a rule written in capitals wider than its text. The wording
+holds for other current models too.
+
+#### Changed
+
+- **The three bootstrap files** (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`):
+  - no `MANDATORY` or `CRITICAL` remains, in a heading or a rule;
+  - the H1 of `CLAUDE.md` and `GEMINI.md` names its own file, not `agent_prompt.md`;
+  - the TDD dispatch loads `tdd-strict` for high-assurance work and `tdd-stub-first` otherwise.
+    No `tdd-*` workflow exists;
+  - Global Protocols apply inside a workflow unless the workflow or the operator skips one;
+  - the Execution step of `CLAUDE.md` and `GEMINI.md` refers to the phase-boundary rule instead of
+    repeating its command;
+  - the TIER 0 line reads `Read these four skills at session start, before the first task`;
+  - the Architecture step names Stub-First only. `One Giant Column` is gone, from
+    `docs/ARCHITECTURE.md` §6 too;
+  - the Development step checks that the E2E test passes on the stubs, in place of
+    `verify rendering/scrolling`.
+- **`CLAUDE.md` and `GEMINI.md`**: a partial read is read to the end. Only a file that cannot be
+  read stops the run and asks the operator.
+- **`CLAUDE.md`**: the TIER 1 list names `skill-task-model`, `skill-planning-format` and
+  `architecture-format-extended`, as `skill-phase-context` and the role prompts do. It loads
+  `skill-archive-task` only when a new task replaces an existing `docs/TASK.md`.
+- **TIER 0 skills** — `core-principles` 1.2, `artifact-management` 1.7, `skill-session-state` 1.5,
+  `skill-safe-commands` 1.6:
+  - the reworded sections state each rule as an imperative without capitals, and a prohibition
+    stays a prohibition. Capitals elsewhere in these skills are unchanged;
+  - `core-principles` §3 `No Assumptions` forbids a guess stated as a fact. It defers to the
+    Ambiguity Protocol for when to ask, in place of asking on every unclear requirement;
+  - `skill-session-state` §4 names what a missing `--add_completed_task` loses. §3 drops an
+    incident clause;
+  - `skill-safe-commands`: the `SafeToAutoRun` steps apply to a harness whose shell tool takes an
+    approval flag. Under Claude Code the agent sets no flag.
+- **`skill-phase-context` 1.4**: the TIER 0 table lists `skill-session-state`. The token columns
+  are gone. The bootstrap files are named as they exist, in place of `.cursorrules` and
+  `.gemini/GEMINI.md`. `System/Docs/SKILL_TIERS.md` names `CLAUDE.md` too.
+- **`developer-guidelines` 1.14**: §1 forbids refactoring code that the task did not need to touch.
+  It forbade every refactor, while `Task Traceability` allowed one in touched code. §1 and the Red
+  Flags state their rules without capitals. The Red Flags keep the `-> **WRONG**` form, and the
+  first one points to §1. The incident sentence of `Scope by task type` is removed.
+- **`documentation-standards` 1.10**: §1, §2 and §4 state their rules without capitals, and the
+  headings of §4 and §5 drop `(CRITICAL)`. §2 reads `Document every class and function.`
+- **`skill-self-improvement-verificator` 1.2**: it applies only to the key components of the
+  Self-Improvement Mode section. It named `System/Agents`, `System/Docs` and `GEMINI.md`. Its
+  failure conditions name the three bootstrap files in place of `GEMINI.md`.
+- **`skill-enhancer` 1.5**, in both copies: the edit step names the edit tools of Claude Code and
+  Antigravity, and so does item 6 of `references/vdd_checklist.md`. The writing-style table pairs
+  an imperative with its reason.
+
+#### Notes
+
+- Unchanged by decision: `disable-model-invocation` on pipeline skills, `hooks-creator`, the six
+  skills that exist at project and personal level, task IDs inside rules, and the capitals of
+  security checks.
+
 ### **v3.57.0 — A plan task can be dropped, and the plan chart crosses its bar out (TASK 145)**
 
 #### Added

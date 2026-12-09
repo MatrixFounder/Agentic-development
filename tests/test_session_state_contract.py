@@ -10,7 +10,7 @@ TC-C1 to TC-C7 of TASK 127 §5, with TC-C4, TC-C5 and TC-C8 of TASK 128 §5 and 
 * the skill names no tool of one vendor and no lock that the script does not take, and §3 keeps
   its paragraph for roles that cannot run a command (``TC-C3``);
 * the skill's §1 states the file format, the refusal of a link and the temporary file, its §6 the
-  lock and `os.replace`, and its version is 1.4 (``TC-C4``, 1.4 since TASK 138);
+  lock and `os.replace`, and its version is 1.5 (``TC-C4``, 1.5 since TASK 146);
 * the guide names `current_task.status`, the three platforms, UTF-8 and the dropped key; its §1
   names the temporary file, and its §6 the link (``TC-C5``);
 * the CI pytest step runs the skill's tests and this module (``TC-C6``);
@@ -130,7 +130,7 @@ class RulesTestCase(unittest.TestCase):
 
     def test_c4_the_skill_states_the_format_and_the_lock(self):
         skill = read(SKILL)
-        self.assertRegex(skill.split("---", 2)[1], r"(?m)^version: 1\.4$")
+        self.assertRegex(skill.split("---", 2)[1], r"(?m)^version: 1\.5$")
         self.assert_holds(heading_section(skill, "1. The Session File"),
                           ("`schema_version: 2`", "UTF-8", "drops a key", "is a link",
                            "temporary file"), "SKILL.md §1")

@@ -2,7 +2,7 @@
 name: skill-phase-context
 description: "Skill loading tiers: TIER 0 (always), TIER 1 (phase-triggered), TIER 2 (extended). Defines when to load which skills."
 tier: 2
-version: 1.3
+version: 1.4
 ---
 # Phase Context Loading Protocol
 
@@ -12,22 +12,21 @@ This skill defines **skill loading tiers** to optimize token consumption while p
 > **Single Source of Truth for Skill Loading Strategy.**
 > Reference this skill to understand WHEN to load WHICH skills.
 
-## TIER 0: System Foundation — ALWAYS LOADED
+## TIER 0: System Foundation — Always Loaded
 
-> [!CAUTION]
-> **NEVER lazy-load TIER 0 skills. They enable core automation.**
-> These skills MUST be available in EVERY session at bootstrap.
+Load TIER 0 skills at session bootstrap, not on demand. Later phases depend on them for safe
+commands, session state and archiving.
 
-| Skill | Tokens | Why Always Load |
-|-------|--------|-----------------|
-| `core-principles` | ~519 | Anti-hallucination rules, Stub-First, Documentation First |
-| `skill-safe-commands` | ~927 | **Enables automation** — the archive script, `ls`, `git`, tests auto-run |
-| `artifact-management` | ~636 | Archiving protocol, file management, dual state tracking |
-| **TOTAL** | **~2,082** | **Non-negotiable system foundation** |
+| Skill | Why Always Load |
+|-------|-----------------|
+| `core-principles` | Anti-hallucination rules, Stub-First, Documentation First |
+| `skill-safe-commands` | **Enables automation** — the archive script, `ls`, `git`, tests auto-run |
+| `artifact-management` | Archiving protocol, file management, dual state tracking |
+| `skill-session-state` | Session state: restored at boot, persisted at each phase boundary |
 
 ### TIER 0 Loading Rule
-- Load at session bootstrap (via `GEMINI.md` / `.cursorrules`)
-- These skills are loaded BEFORE any phase begins
+- Load at session bootstrap (via the bootstrap files `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`)
+- These skills are loaded before any phase begins
 - Never remove or defer loading of TIER 0 skills
 
 ---
@@ -36,15 +35,15 @@ This skill defines **skill loading tiers** to optimize token consumption while p
 
 These skills are phase-specific and loaded when entering the corresponding phase.
 
-| Phase | Skills to Load | Approx. Tokens |
-|-------|----------------|----------------|
-| **Analysis** | `requirements-analysis`, `skill-task-model`, `artifact-formalizer` (contract only), (`skill-archive-task` if new task) | ~3,100-4,000 |
-| **Architecture** | `architecture-design`, `artifact-formalizer` (contract only), (`architecture-format-core` OR `-extended`) | ~2,850-4,200 |
-| **Planning** | `planning-decision-tree`, `skill-planning-format`, `tdd-stub-first`, `artifact-formalizer` (contract only) | ~2,525 |
-| **Development** | `developer-guidelines`, `documentation-standards` | ~1,100 |
-| **Review** | Phase-specific `-review-checklist` skill | ~300-400 |
-| **Security** | `security-audit` | ~500 |
-| **VDD** | `vdd-adversarial`, (`adversarial-*` per workflow) | ~1,000-2,500 |
+| Phase | Skills to Load |
+|-------|----------------|
+| **Analysis** | `requirements-analysis`, `skill-task-model`, `artifact-formalizer` (contract only), (`skill-archive-task` if new task) |
+| **Architecture** | `architecture-design`, `artifact-formalizer` (contract only), (`architecture-format-core` OR `-extended`) |
+| **Planning** | `planning-decision-tree`, `skill-planning-format`, `tdd-stub-first`, `artifact-formalizer` (contract only) |
+| **Development** | `developer-guidelines`, `documentation-standards` |
+| **Review** | Phase-specific `-review-checklist` skill |
+| **Security** | `security-audit` |
+| **VDD** | `vdd-adversarial`, (`adversarial-*` per workflow) |
 
 ### TIER 1 Loading Conditions
 
@@ -87,14 +86,14 @@ These skills are phase-specific and loaded when entering the corresponding phase
 
 These skills are specialized and loaded only when explicitly invoked by user or workflow.
 
-| Skill | Tokens | Loading Condition |
-|-------|--------|-------------------|
-| `architecture-format-extended` | ~3,000 | New system / major refactor / user requests full template |
-| `skill-reverse-engineering` | ~1,322 | User requests "sync docs with code" / docs-code mismatch |
-| `skill-update-memory` | ~1,101 | Post-development phase, .AGENTS.md updates needed |
-| `skill-adversarial-security` | ~838 | VDD workflow with security focus |
-| `skill-adversarial-performance` | ~946 | VDD workflow with performance focus |
-| `vdd-sarcastic` | ~145 | VDD workflow with sarcastic mode |
+| Skill | Loading Condition |
+|-------|-------------------|
+| `architecture-format-extended` | New system / major refactor / user requests full template |
+| `skill-reverse-engineering` | User requests "sync docs with code" / docs-code mismatch |
+| `skill-update-memory` | Post-development phase, .AGENTS.md updates needed |
+| `skill-adversarial-security` | VDD workflow with security focus |
+| `skill-adversarial-performance` | VDD workflow with performance focus |
+| `vdd-sarcastic` | VDD workflow with sarcastic mode |
 
 ### Condition-loaded: any phase, before the first figure
 
@@ -122,7 +121,6 @@ Agent prompts should:
    skill
 
 ### Referenced By
-- `.gemini/GEMINI.md` — TIER 0 at bootstrap
-- `.cursorrules` — TIER 0 at bootstrap
+- `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` — TIER 0 at bootstrap
 - All agent prompts — TIER 1 at phase entry
 - VDD workflows — TIER 2 when invoked

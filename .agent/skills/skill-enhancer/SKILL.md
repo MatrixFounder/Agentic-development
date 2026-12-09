@@ -2,7 +2,7 @@
 name: skill-enhancer
 description: Use when you need to audit, fix, or improve an existing agent skill to meet Gold Standard compliance.
 tier: 2
-version: 1.4
+version: 1.5
 ---
 # Skill Enhancer
 
@@ -104,8 +104,10 @@ If no usage logs are available, skip this phase — it will become relevant afte
 
 ### Phase 3: Execute
 1.  **Update File**: Edit the target `SKILL.md` to insert the new sections.
-    *   **CRITICAL**: Use `replace_file_content` or `multi_replace_file_content`.
-    *   **DO NOT** use `write_to_file` to overwrite existing content (Data Loss Risk).
+    *   Edit the file in place with your harness's edit tool (Claude Code: `Edit`; Antigravity:
+        `replace_file_content` / `multi_replace_file_content`).
+    *   Do not overwrite existing content with a whole-file write (`Write`, `write_to_file`): it
+        replaces the whole file, and any text you leave out is lost.
     *   *Tip*: Use `references/refactoring_patterns.md` for the style guide.
 2.  **Verify**: Re-run `analyze_gaps.py`. Expect "No Gaps Found", or "No blocking
     gaps" with the advisories listed. An advisory is closed by fixing it or by
@@ -134,7 +136,10 @@ If no usage logs are available, skip this phase — it will become relevant afte
 | :--- | :--- |
 | **Specific Red Flags**: "Don't skip tests" | **Generic Red Flags**: "Don't be lazy" |
 | **Trigger-Based Desc**: "Use when debugging race conditions" | **Summary Desc**: "Guide for debugging" |
-| **Strong Verbs**: "MUST", "EXECUTE", "VERIFY" | **Weak Verbs**: "should", "consider", "try" |
+| **Imperative + reason** (`MUST` + why: safety-critical steps only) | **Hedges on real requirements**: "should", "consider", "try" |
+
+An imperative with its reason: "Run the tests before committing: the hook does not run them."
+`MUST` plus a reason is kept for safety-critical steps (Phase 1).
 
 ### Rationalization Table
 | Agent Excuse | Reality / Counter-Argument |

@@ -2,7 +2,7 @@
 name: artifact-management
 description: "Rules for managing local .AGENTS.md and global artifacts (TASK.md, PLAN.md, ARCHITECTURE.md, KNOWN_ISSUES.md, BACKLOG.md)."
 tier: 0
-version: 1.6
+version: 1.7
 ---
 # Artifact Management
 
@@ -32,19 +32,19 @@ version: 1.6
 - **KNOWN_ISSUES.md:** Known-issues ledger. A **LIVING, hand-maintained thin index** (one file per issue under `docs/issues/`) — updated in place, **never per-task archived**. Its **format is defined in `known-issues-format`, not here** (the frontmatter schema, prefix→category table, status/severity vocab, index-line format, and per-issue recipe live there — parallel to how `ARCHITECTURE.md`'s structure lives in `architecture-format-core`). **Create-if-absent:** if the ledger is missing when you record an issue, first materialize it from `known-issues-format`'s `assets/templates/known_issues_md_template.md`, then file the issue.
 - **BACKLOG.md:** Work-item ledger — enhancements, polish, and signals with no broken contract (defects go to `KNOWN_ISSUES.md`). Also a **LIVING, hand-maintained thin index** (one file per work-item under `docs/backlog/`), updated in place, **never per-task archived**, and **human-ranked** — no machine-imposed sort. Its **format is defined in `known-issues-format`** too (same skill, Registry B: `type: work-item`, `WI-<n>`, `open/done/dropped`, optional `effort/value/source`, index line after the `<!-- feedback:discovered-issues -->` anchor). **Create-if-absent** from that skill's `assets/templates/backlog_md_template.md` — unless the project already tracks work under another name (`docs/ROADMAP.md`, an iteration backlog), in which case seat the anchor in **that** file rather than starting a second ledger.
 
-## Dual State Tracking (CRITICAL)
+## Dual State Tracking
 
-You serve TWO masters:
-1. **Agentic Mode (Internal):** You have an internal `<appDataDir>/brain/.../task.md` for YOUR mental state. This is ephemeral and for your eyes only.
-2. **Project Protocol (External):** You MUST maintain `docs/TASK.md` as the persistent Source of Truth for the TEAM.
+You keep two kinds of state:
+1. **Agentic Mode (Internal):** You have an internal `<appDataDir>/brain/.../task.md` for your own working state. It is ephemeral, and only you read it.
+2. **Project Protocol (External):** Maintain `docs/TASK.md` as the persistent Source of Truth for the team.
 
 **Resolution Rule:**
-> **NEVER** let your internal `task.md` replace or obsolete the Project `docs/TASK.md`.
-> You must keep `docs/TASK.md` up-to-date even if you are tracking granular steps internally.
+> Do not let your internal `task.md` replace or obsolete the Project `docs/TASK.md`.
+> Keep `docs/TASK.md` up to date even when you track granular steps internally.
 > When "Creating a TASK", you create `docs/TASK.md`.
 
 
-## Archiving Protocol (CRITICAL)
+## Archiving Protocol
 
 > [!IMPORTANT]
 > **Complete protocol is in `skill-archive-task`.**

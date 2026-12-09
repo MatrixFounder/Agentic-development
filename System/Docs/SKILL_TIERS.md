@@ -9,7 +9,7 @@ All skills in `.agent/skills/` MUST define a `tier` property in their YAML front
 
 ## TIER 0: SYSTEM FOUNDATION (Mandatory)
 
-**Loading Rule:** Loaded at **SESSION STARTUP** (Bootstrap) via system prompts (`AGENTS.md`/`GEMINI.md`).
+**Loading Rule:** Loaded at **SESSION STARTUP** (Bootstrap) via system prompts (`CLAUDE.md`/`AGENTS.md`/`GEMINI.md`).
 **Condition:** NEVER Lazy-Load. These enable the agent to function, execute commands, and manage files.
 
 | Skill | Tier | Description |

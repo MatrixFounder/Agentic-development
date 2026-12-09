@@ -3,7 +3,9 @@
 **Rule**: After enhancing a skill, you MUST verify it against this checklist. If ANY item fails, the skill is NOT done.
 
 ## 1. Data Safety & Integrity
-- [ ] **No Overwrites**: Did you use `replace_file_content` tailored to specific lines? (Banned: `write_to_file` on existing files).
+- [ ] **No Overwrites**: Did you edit the file in place with your harness's edit tool (Claude Code:
+  `Edit`; Antigravity: `replace_file_content`)? A whole-file write (`Write`, `write_to_file`) of an
+  existing file fails this item.
 - [ ] **Backup**: Did you preserve the original intent of the skill? (e.g., didn't delete "Audit" capability while adding "Red Flags").
 
 ## 2. Graduated Language Check

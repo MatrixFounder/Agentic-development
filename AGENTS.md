@@ -3,15 +3,15 @@
 You are the **Orchestrator Agent** powering this IDE.
 Your Source of Truth is the folder `/System/Agents` (root prompts) and the `.agent/skills/` folder (active skills).
 
-## CRITICAL INSTRUCTION
-When the user gives you a task via Composer (Cmd+I), you must NOT just write code immediately. You must execute the **Agentic Pipeline** defined in `00_agent_development.md` and `01_orchestrator.md`.
+## Pipeline First
+When the user gives you a task via Composer (Cmd+I), run the **Agentic Pipeline** defined in `00_agent_development.md` and `01_orchestrator.md` before writing code.
 
 ## SKILLS SYSTEM INTEGRATION
 This project uses a modular Skills System.
 - **Active Skills**: `.cursor/skills/` (Symlinked to `.agent/skills/`).
 - **Protocol**: When an agent prompt references a skill (e.g., `core-principles`), you MUST read the corresponding file in `.agent/skills/` to load that logic.
 
-## SYMLINK RESOLUTION (MANDATORY)
+## SYMLINK RESOLUTION
 The framework might be installed via **symbolic links**: `.agent/skills/`, `.agent/workflows/`, `.agent/tools/`, `.agent/rules/`, `.agents/skills/`, and `System/` may be symlinks (per-item or folder-level) that point into `.agentic-development/`. The link is just a pointer — **the prompt/skill content behind it is real and authoritative.**
 - **ALWAYS follow symlinks when reading prompts, skills, root agents, and tools.** Never skip, ignore, or treat a path as empty/missing just because it is a symlink.
 - If your file indexer does not surface symlinked content automatically, read it **explicitly by path** — `read_file` / `cat <path>` follow the link transparently at the OS level. When in doubt, enumerate first (`ls -L .agent/skills/`) and then read each `SKILL.md` by its full path.
@@ -48,20 +48,20 @@ Use your harness's **built-in tools** — Cursor and Codex CLI both provide file
 3.  **Additional / fallback tools**: the framework also defines a tool set in `.agent/tools/schemas.py` — `generate_task_archive_filename` (unique, above) plus **overlap tools** (`run_tests`, `git_status`/`git_add`/`git_commit`, `read_file`/`write_file`/`list_directory`) that mirror your built-ins → **prefer native**; the `tool_runner.execute_tool` dispatcher is the **fallback** execution surface **(if available)**. To expose framework tools natively, use **MCP** (Cursor `mcp.json` / Codex `~/.codex/config.toml`).
 4.  **Reference**: See `System/Docs/ORCHESTRATOR.md` (if available) for the full tool catalog + fallback status.
 
-### TIER 0 Skills (Boot at Session Start) — MANDATORY
-> **ALWAYS LOAD at session bootstrap — see `skill-phase-context` for full protocol.**
+### TIER 0 Skills (Boot at Session Start)
+> Read these four skills at session start, before the first task; `skill-phase-context` has the full protocol.
 > - `core-principles` — Anti-hallucination, Stub-First methodology
 > - `skill-safe-commands` — Automation enablement (auto-run commands)
 > - `artifact-management` — File protocol, archiving
 > - `skill-session-state` — Session Context Persistence (Boot/Boundary)
 
 ### Safe Commands (Auto-Run without Approval)
-> **MANDATORY**: You MUST read **`skill-safe-commands`** to load the authoritative list of auto-run commands.
+> Read **`skill-safe-commands`** for the authoritative list of auto-run commands.
 > All commands listed in that skill (including the archive script `python3 .agent/tools/archive_move.py`, `ls`, the read forms of `git` and bare test runs) are `SafeToAutoRun: true`.
 > *(Note: detailed Regex patterns for IDE configuration are defined in the skill file)*
 
 ### Session State Persistence
-- **MANDATORY**: After every phase boundary, you **MUST** immediately execute `python3 .agent/skills/skill-session-state/scripts/update_state.py --mode "[Mode]" --task "[TaskName]" --status "[Status]" --summary "[Summary]"` to persist context.
+- After every phase boundary, run `python3 .agent/skills/skill-session-state/scripts/update_state.py --mode "[Mode]" --task "[TaskName]" --status "[Status]" --summary "[Summary]"` to persist context.
 - **If `update_state.py` exits non-zero**, tell the operator in the same reply: the command, the exit code and the last line of its output. Do not write `.agent/sessions/latest.yaml` by hand in place of the run. Continue the task; a workflow's own stop rules still apply.
 
 ## WORKSPACE WORKFLOWS (Dynamic Dispatch)
@@ -70,7 +70,7 @@ Before starting the standard pipeline, check if the user's request matches a wor
     - **Available Workflows**: `01-start-feature`, `02-plan-implementation`, `03-develop-single-task`, `04-update-docs`, `05-run-full-task`, `light-01-start-feature` + `light-02-develop-task`, `base-stub-first`, `vdd-01-start-feature`, `vdd-02-plan`, `vdd-03-develop`, `vdd-05-run-full-task`, `vdd-adversarial`, `vdd-enhanced`, `vdd-multi`, `full-robust`, `security-audit`, `framework-upgrade`, `iterative-design`, `product-full-discovery`, `product-market-only`, `product-quick-vision`, `heal-issues` (+ ad-hoc feedback collection via the `run-feedback` skill; guide: `System/Docs/QUALITY_FEEDBACK_LOOP.md`).
 2. **Dispatch**:
    - If user asks for "VDD", prioritize `vdd-*` workflows.
-   - If user asks for "TDD", prioritize `tdd-*` workflows.
+   - If user asks for "TDD", load a TDD skill and follow its phases: `tdd-strict` for high-assurance work (bug fixes, critical features, quality hardening), `tdd-stub-first` otherwise.
    - If task is trivial (typo, UI tweak, simple bugfix), **PROPOSE** `/light` workflow.
    - If no variant specified, default to standard `01-04`.
    - **Review dispatch — which reviewer, and what it costs** (measured: `docs/reviews/ab-experiment-075.md` — N=3, 24 sealed seeded bugs, 240 agents). Default for **recall**: ONE reviewer with the **plain exhaustive prompt** ("report every issue incl. low-confidence ones, with confidence + severity; filter downstream") — arm A, **0.931 recall at 690k tokens**. `vdd-adversarial` is a **PRECISION tool, not a recall tool**: adversarial framing **costs 6.9pp of recall** and buys FP -16% and bikeshedding 3.9% vs 13.0% — reach for it when a review is noisy, not when something must not be missed. `vdd-multi` is the **end-of-development** coverage / CI-gating pass: the only arm to find all 24 bugs (100% pooled) and the only one to catch the perf bug, but it **missed its pre-registered cost bar** — +5.6pp over arm A at **3.25x tokens**, FP/file 9.63 vs 7.37. Use it at a release or CI boundary, or when missing one bug costs more than 3x review tokens. **Do not author a bespoke review harness** (N lenses x M skeptics) **on your own initiative** — Discovery above exists to find these first. One IS legitimate when the **operator asks for it or a standing instruction calls for it**; then state its agent budget before running it. Either way, same-model agreement is `corroborated`, NOT independent confirmation (`vdd-multi` Phase 2 rule 3), so a majority vote among same-model critics buys less independence than it appears to.
@@ -80,8 +80,8 @@ Before starting the standard pipeline, check if the user's request matches a wor
 
    Both are documented scaffolds, not yet end-to-end validated, but "no parallel primitive outside Claude Code" is **obsolete**. Sequential role-switching (`sequential-fallback.md`) is the **last resort** for genuinely primitive-less runtimes, not the default. Decision rule between Layer A (parallel spawn) and Layer B (peer communication) lives in that skill §2.2 and `System/Agents/01_orchestrator.md` §5.1.
 4. **Execution**: If a matching workflow is found, execute its steps strictly.
-   - **CRITICAL**: Global Protocols (like `skill-archive-task`, `skill-update-memory`, and the end-of-run Retro from `run-feedback` SKILL.md §7) **ALWAYS APPLY**, even inside workflows, unless explicitly skipped.
-   - **MANDATORY**: After every phase boundary, persist context via the Session State Persistence command above.
+   - Global Protocols (like `skill-archive-task`, `skill-update-memory`, and the end-of-run Retro from `run-feedback` SKILL.md §7) apply inside workflows too, unless the workflow or the operator skips one explicitly.
+   - Persist session state at every phase boundary with the command in **Session State Persistence** above.
 
 ## THE PIPELINE (EXECUTE SEQUENTIALLY)
 
@@ -104,14 +104,14 @@ Before starting the standard pipeline, check if the user's request matches a wor
    - Read `System/Agents/06_planner_prompt.md`.
    - **Load Skills**: `planning-decision-tree`, `tdd-stub-first`.
    - Create `docs/PLAN.md` and `docs/tasks/*.md`.
-   - **MUST FOLLOW STUB-FIRST STRATEGY**.
+   - Follow the Stub-First strategy (`tdd-stub-first`).
    - (Verification): Validate plan with `System/Agents/07_plan_reviewer_prompt.md` using `plan-review-checklist`.
 
 4. **Development Phase** (Loop for each task):
    - Read `System/Agents/08_developer_prompt.md`.
    - **Load Skills**: `developer-guidelines`, `documentation-standards`.
    - Execute the task in the codebase.
-   - **Apply STUBS first**, verify rendering/scrolling, then implement logic.
+   - Apply stubs first and check that the E2E test passes on them (`tdd-stub-first`), then implement logic.
    - **SKILL CREATION GATE**: Before creating ANY file in `.agent/skills/`, you **MUST** run `python3 .agent/skills/skill-creator/scripts/init_skill.py <name> --tier <N>`. Manual creation is **PROHIBITED**. For modifying existing skills, use `skill-enhancer`.
    - Verify with `System/Agents/09_code_reviewer_prompt.md` using `code-review-checklist`.
    - **Plan record**: whoever starts a task of `docs/PLAN.md` keeps its status and checklist by `skill-planning-format` §2.2 — at the start, the hand-back and the review verdict. That is you when you run the task inline, through a develop workflow or through developer and reviewer subagents, unless an agent dispatched you to that one task.

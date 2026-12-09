@@ -224,7 +224,6 @@ Each Python script that a committed allow rule names, and `run_audit.py` of a lo
 - **Session State**: `latest.yaml` provides volatile short-term memory (GPS coordinates).
 - **Single Writer**: Only the Developer agent writes code and updates `.AGENTS.md` to prevent conflicts.
 - **Stub-First**: Always create stubs/interfaces before implementation.
-- **One Giant Column**: Keep context constraints in mind.
 - **Source of Truth**: Documentation (`docs/`), `System/Agents`, `.agent/skills`, and `latest.yaml`.
 
 ## 7. Localization Strategy

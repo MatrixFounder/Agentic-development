@@ -16,6 +16,64 @@
 
 ## 🇷🇺 Русская версия
 
+### **v3.58.0 — Загружаемые промпты обходятся без нажима, мёртвых ссылок и трёх противоречий (TASK 146)**
+
+Аудит промптов, которые загружаются в сессию. Целевая модель исполняет инструкцию буквально:
+правило, написанное капсом, она применяет шире его текста. Формулировки рассчитаны и на другие
+современные модели.
+
+#### Изменено
+
+- **Три bootstrap-файла** (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`):
+  - в заголовках и правилах не осталось `MANDATORY` и `CRITICAL`;
+  - H1 в `CLAUDE.md` и `GEMINI.md` называет свой файл, а не `agent_prompt.md`;
+  - запрос TDD загружает `tdd-strict` для задач с высокими требованиями к надёжности и
+    `tdd-stub-first` для остальных. Workflow `tdd-*` не существует;
+  - Global Protocols действуют внутри workflow, если workflow или оператор не пропускает протокол;
+  - шаг Execution в `CLAUDE.md` и `GEMINI.md` ссылается на правило границы фаз, а не повторяет
+    его команду;
+  - строка TIER 0: `Read these four skills at session start, before the first task`;
+  - шаг Architecture называет только Stub-First. `One Giant Column` удалён, в том числе из
+    §6 `docs/ARCHITECTURE.md`;
+  - шаг Development проверяет, что E2E-тест проходит на заглушках, вместо
+    `verify rendering/scrolling`.
+- **`CLAUDE.md` и `GEMINI.md`**: файл, прочитанный частично, дочитывается. Остановку и вопрос
+  оператору вызывает только файл, который не читается.
+- **`CLAUDE.md`**: список TIER 1 называет `skill-task-model`, `skill-planning-format` и
+  `architecture-format-extended`, как `skill-phase-context` и промпты ролей. `skill-archive-task`
+  загружается, только когда новая задача сменяет существующий `docs/TASK.md`.
+- **Навыки TIER 0** — `core-principles` 1.2, `artifact-management` 1.7, `skill-session-state` 1.5,
+  `skill-safe-commands` 1.6:
+  - переписанные разделы формулируют каждое правило повелительной фразой без капса, запрет
+    остаётся запретом. Капс в остальных местах этих навыков не менялся;
+  - `core-principles` §3 `No Assumptions` запрещает выдавать догадку за факт. Когда спрашивать,
+    решает Ambiguity Protocol; раньше правило требовало вопроса при любой неясности;
+  - `skill-session-state` §4 называет, что теряется без `--add_completed_task`. Из §3 удалён
+    рассказ об инциденте;
+  - `skill-safe-commands`: шаги с `SafeToAutoRun` относятся к среде, чей shell-инструмент
+    принимает флаг одобрения. В Claude Code агент флаг не ставит.
+- **`skill-phase-context` 1.4**: таблица TIER 0 включает `skill-session-state`. Столбцы токенов
+  удалены. Bootstrap-файлы названы так, как они существуют, вместо `.cursorrules` и
+  `.gemini/GEMINI.md`. `System/Docs/SKILL_TIERS.md` тоже называет `CLAUDE.md`.
+- **`developer-guidelines` 1.14**: §1 запрещает рефакторинг кода, который задаче не нужно было
+  трогать. Раньше он запрещал любой рефакторинг, а `Task Traceability` разрешал его в затронутом
+  коде. §1 и Red Flags формулируют правила без капса. Red Flags сохраняют форму `-> **WRONG**`, а
+  первый из них ссылается на §1. Из `Scope by task type` удалён рассказ об инциденте.
+- **`documentation-standards` 1.10**: §1, §2 и §4 формулируют правила без капса, заголовки §4 и §5
+  без `(CRITICAL)`. §2: `Document every class and function.`
+- **`skill-self-improvement-verificator` 1.2**: навык применяется только к ключевым компонентам из
+  раздела Self-Improvement Mode. Раньше он называл `System/Agents`, `System/Docs` и `GEMINI.md`.
+  Блокирующие условия называют три bootstrap-файла вместо `GEMINI.md`.
+- **`skill-enhancer` 1.5**, в обеих копиях: шаг правки называет инструменты правки Claude Code и
+  Antigravity, как и пункт 6 `references/vdd_checklist.md`. Таблица стиля сочетает повелительную
+  фразу с причиной.
+
+#### Примечания
+
+- Оставлены без изменений по решению оператора: `disable-model-invocation` для навыков конвейера,
+  `hooks-creator`, шесть навыков с одинаковыми именами на уровне проекта и пользователя, номера
+  задач внутри правил и капс в проверках безопасности.
+
 ### **v3.57.0 — Задачу плана можно отменить, и диаграмма плана перечёркивает её полосу (TASK 145)**
 
 #### Добавлено

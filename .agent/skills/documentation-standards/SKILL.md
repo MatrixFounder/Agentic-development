@@ -2,14 +2,14 @@
 name: documentation-standards
 description: Standards for code documentation, comments, and artifact updates.
 tier: 1
-version: 1.9
+version: 1.10
 ---
 # Documentation Standards
 
 **Purpose**: Defines the non-negotiable standards for code comments, docstrings, and global artifacts.
 
 ## 1. Red Flags (Anti-Rationalization)
-**STOP if you are thinking:**
+**Stop if you are thinking:**
 - "I'll add comments later" -> **WRONG**. Undocumented code is technical debt from the moment it is written.
 - "The code is self-documenting" -> **WRONG**. Code explains *how*; comments explain *why*.
 - "Artifacts are optional, I can skip them entirely" -> **WRONG**. Artifacts are part of delivery quality; `.AGENTS.md` must follow project memory policy.
@@ -23,7 +23,7 @@ version: 1.9
   whole-paragraph rewrite, and reviewers stop reading.
 
 ## 2. Docstrings & JSDoc
-All classes and functions MUST have documentation.
+Document every class and function.
 
 ### Python
 Use Google-style docstrings.
@@ -39,8 +39,8 @@ Use JSDoc standards.
 - **Why vs What**: Explain the *reason* for logic, not the syntax.
 - **Work Tracking**: Use `# T O D O:` (Python) or `// T O D O:` (JS/TS) for future work.
 
-## 4. Path & Reference Standards (CRITICAL)
-- **Relative Paths Only**: When linking to internal files in Artifacts (PLAN.md, TASK.md), ALWAYS use relative paths.
+## 4. Path & Reference Standards
+- **Relative Paths Only**: When linking to internal files in Artifacts (PLAN.md, TASK.md), use relative paths.
     - ✅ `[Ref](src/main.py)`
     - ✅ `[.agent/skills/core.md](.agent/skills/core.md)`
     - ❌ `file:///Users/username/project/src/main.py`
@@ -327,7 +327,7 @@ introduced; adding a *gate* that reads an anchor absent from this table is a def
 > output, not an anchor. A region that holds a heading, another comment or a fence other than
 > `mermaid` is refused: such text shows that a marker is lost or misplaced.
 
-## 5. Markdown Structure (CRITICAL)
+## 5. Markdown Structure
 
 Applies to every `.md` artifact: TASK, PLAN, ARCHITECTURE, task files, issues, `.AGENTS.md`.
 These rules are **formatter-independent** — they hold whether or not the project runs

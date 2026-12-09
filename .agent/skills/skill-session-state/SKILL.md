@@ -2,7 +2,7 @@
 name: skill-session-state
 description: "Persist and restore agent session context (Mode, Task, Summary) to survive resets."
 tier: 0
-version: 1.4
+version: 1.5
 ---
 
 # Session State Management
@@ -87,15 +87,14 @@ python3 .agent/skills/skill-session-state/scripts/update_state.py \
     like any other. Write the terminal status, record the finished task with
     `--add_completed_task`, clear or set blockers. State that stops at the last *intermediate*
     status ("escalated", "roast pending") outlives the decision that ended it and is what the next
-    session boots from (§2): one task was accepted and committed while `latest.yaml` still said
-    "escalated, no commit".
+    session boots from (§2).
 
 ## 4. Task Switching Logic
 If you finish one task and start another **in the same session**:
 1.  **Archive History**: Ensure the old `docs/TASK.md` is archived (via `skill-archive-task`).
 2.  **Update State**: Run `update_state.py` with the **NEW** task details.
 3.  **Persist & Track**:
-    *   **CRITICAL**: Add the flag `--add_completed_task "[Old Task Name]"` to that run to preserve history.
+    *   Add the flag `--add_completed_task "[Old Task Name]"` to that run: without it, `latest.yaml` does not record the old task as completed.
     *   Example: `...scripts/update_state.py ... --add_completed_task "Optimizing Database"`
     *   This ensures `latest.yaml` shows: *Current Task = UI Bug*, *Completed = [Database]*
 

@@ -2,25 +2,25 @@
 name: developer-guidelines
 description: "Guidelines for the Developer role: strict adherence, no unsolicited refactoring, documentation, security."
 tier: 1
-version: 1.13
+version: 1.14
 ---
 # Developers Guidelines
 
 ## 0. Red Flags (Anti-Rationalization)
-**STOP and READ THIS if you are thinking:**
-- "This code is messy, I'll clean it up while I'm here" -> **WRONG**. You MUST change ONLY what the task requires.
-- "I'll skip the test, it's a trivial change" -> **WRONG**. ALL changes require verification.
-- "The reviewer didn't mention this, but I know better" -> **WRONG**. Fix ONLY what is requested in reviewer comments.
+**Stop and reread this list if you are thinking:**
+- "This code is messy, I'll clean it up while I'm here" -> **WRONG**. Leave code the task does not need to touch as it is (§1).
+- "I'll skip the test, it's a trivial change" -> **WRONG**. Verify every change, trivial ones included.
+- "The reviewer didn't mention this, but I know better" -> **WRONG**. Fix only what the reviewer's comments ask for.
 - "I don't need to update .AGENTS.md for such a small change" -> **WRONG**. Update `.AGENTS.md` for touched source scopes under memory tracking policy.
-- "I'll restructure the module layout / add a new service / change the public API" -> **STOP**. Architectural changes must be raised, not silently introduced. Implementation patterns within your scope are fine.
-- "I'll add this feature/endpoint/config just in case" -> **WRONG**. Speculative features are prohibited. Build what was asked.
+- "I'll restructure the module layout / add a new service / change the public API" -> **STOP**. Raise an architectural change; do not introduce it silently. Implementation patterns within your scope are fine.
+- "I'll add this feature/endpoint/config just in case" -> **WRONG**. Do not add speculative features. Build what was asked.
 
 ## 1. Strict Adherence
-- **Follow Instructions:** Execute the task EXACTLY as described.
-- **No Unsolicited Changes:** NEVER refactor code or add features not explicitly requested.
-- **Scope Control:** LEAVE unrelated code unchanged, even if it looks "bad" (unless it blocks your task).
-- **Scope by task type:** a task that creates stubs owns the interfaces, stubs, fixtures and tests of its component — not the proxy, container or resource configuration it will run under, and not performance budgets or their gates. Meeting such work inside a stub task, hand it to the owning task with the numbers you measured instead of doing it in place: every file touched is reviewed at the bar of what it is, and infrastructure inside a stub task is reviewed as production infrastructure. One stub task that absorbed proxy limits and a latency budget took eight adversarial rounds and was closed by decision, not by review.
-- **Task Traceability:** Every change must serve the current task. Professional implementation choices (refactoring touched code, adding appropriate error handling) are OK. Unrelated drive-by changes to code you didn't need to touch are NOT.
+- **Follow Instructions:** Execute the task as described.
+- **No Unsolicited Changes:** Do not refactor code you did not need to touch, and do not add features the task does not request.
+- **Scope Control:** Leave unrelated code unchanged, even if it looks "bad", unless it blocks your task.
+- **Scope by task type:** a task that creates stubs owns the interfaces, stubs, fixtures and tests of its component — not the proxy, container or resource configuration it will run under, and not performance budgets or their gates. Meeting such work inside a stub task, hand it to the owning task with the numbers you measured instead of doing it in place: every file touched is reviewed at the bar of what it is, and infrastructure inside a stub task is reviewed as production infrastructure.
+- **Task Traceability:** Every change must serve the current task. Professional implementation choices (refactoring touched code, adding appropriate error handling) are OK. Unrelated drive-by changes to code you didn't need to touch are not.
 - **Style Matching:** Match existing code style (quotes, type hints, spacing, boolean patterns) even if you'd do it differently.
 
 ## 1.5 Think Before Implementing

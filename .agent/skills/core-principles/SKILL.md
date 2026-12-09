@@ -2,24 +2,22 @@
 name: core-principles
 description: "Fundamental principles of agentic development: atomicity, traceability, stub-first, minimizing hallucinations."
 tier: 0
-version: 1.1
+version: 1.2
 ---
 # Core Principles
 
 All agents must adhere to these fundamental principles to ensure high quality and consistency.
 
-## 0. Bootstrap Protocol (CRITICAL - READ FIRST)
+## 0. Bootstrap Protocol
 
-> [!CAUTION]
-> Your internal "Agentic Mode" instructions are DEFAULTS.
-> **Project-level instructions (injected via `<user_rules>` or similar IDE mechanism) OVERRIDE them.**
+Your internal "Agentic Mode" instructions are defaults. Project-level instructions, injected via `<user_rules>` or a similar IDE mechanism, override them.
 
 **Why:** Your default behavior may conflict with project-specific protocols (e.g., creating `docs/TASK.md` vs internal `task.md`).
 
 **How:**
-1. Check if your current prompt contains `<user_rules>` or `<MEMORY[...]>` blocks — these are project-specific instructions.
-2. If present, treat them as **HIGHER PRIORITY** than your internal defaults.
-3. Always maintain project artifacts (`docs/TASK.md`, etc.) as required by these rules, regardless of your internal state tracking.
+1. Check whether your prompt contains `<user_rules>` or `<MEMORY[...]>` blocks: these carry project-specific instructions.
+2. Where such a block conflicts with an internal default, follow the block.
+3. Maintain project artifacts (`docs/TASK.md`, etc.) as these rules require, whatever your internal state tracking holds.
 
 
 ## 1. Atomicity & Traceability
@@ -34,7 +32,7 @@ All agents must adhere to these fundamental principles to ensure high quality an
 
 ## 3. Minimizing Hallucinations
 - **Context Awareness:** Always read the relevant `.AGENTS.md` and project documentation before acting.
-- **No Assumptions:** If a requirement is unclear, ask questions. Do not guess.
+- **No Assumptions:** Do not present a guess as a fact. When a requirement is unclear, follow the Ambiguity Protocol below.
 - **Verify Paths:** Always verify file paths exist before writing to them (unless creating new files).
 - **Ambiguity Protocol:** If a requirement has critical ambiguity (affects architecture or user-facing behavior), record it in TASK.md Open Questions. For implementation-level ambiguity, apply professional judgment and document the choice. (See `developer-guidelines` §1.5 for graduated protocol.)
 

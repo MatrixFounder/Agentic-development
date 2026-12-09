@@ -1,17 +1,22 @@
 ---
 name: skill-self-improvement-verificator
-description: Meta-skill for verifying Framework Upgrades (Gemini Self-Improvement).
+description: "Meta-skill for verifying Framework Upgrades: changes to the system prompts, agents, workflows and TIER 0/1 skills."
 tier: 3
-version: 1.1
+version: 1.2
 ---
 
 # Skill: Self-Improvement Verificator
 
 > [!IMPORTANT]
-> **TIER 3 (Meta-Skill)**: Use ONLY when creating or modifying `System/Agents`, `System/Docs`, or `GEMINI.md`.
+> **TIER 3 (Meta-Skill)**: Use only when creating or modifying a key component. The
+> Self-Improvement Mode section of the bootstrap files names them:
+> - the system prompts (`CLAUDE.md`, `GEMINI.md`, `AGENTS.md`);
+> - `System/Agents/`;
+> - `.agent/workflows/`;
+> - the skills of TIER 0 and TIER 1.
 
 ## 1. Purpose
-This skill acts as a **Guardian** for the Framework itself. Before any changes are applied to the "Brain" of the IDE (Prompts, Skills, Docs), this skill verifies that the proposed changes are safe, consistent, and do not break the "Constitutional" rules (Tier 0 skills).
+This skill acts as a **Guardian** for the Framework itself. Before any changes are applied to the "Brain" of the IDE (Prompts, Skills, Workflows), this skill verifies that the proposed changes are safe, consistent, and do not break the "Constitutional" rules (Tier 0 skills).
 
 ## 2. Modes
 This skill operates in two distinct modes depending on the current Stage.
@@ -49,8 +54,8 @@ This skill is primarily called by the **`/framework-upgrade`** workflow.
 ## 4. Failure Conditions (Blocking)
 If ANY of the following are found, **STOP** and return a `CRITICAL` failure:
 - Removing `core-principles` or `skill-safe-commands` from any Agent.
-- Modifying `GEMINI.md` without a corresponding update to `System/Docs`.
-- Creating a new Workflow without defining its Trigger in `GEMINI.md`.
+- Modifying a bootstrap file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`) without a corresponding update to `System/Docs`.
+- Creating a new Workflow without defining its Trigger in a bootstrap file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`).
 
 ## 5. Output
 The output of this skill is a **Critique Artifact**:

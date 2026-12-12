@@ -16,6 +16,42 @@
 
 ## 🇺🇸 English Version (Primary)
 
+### **v3.58.1 — A new skill draft is valid YAML, and an unfilled or broken one passes no gate**
+
+Changes in `skill-creator` (v2.5 → v2.6) and `skill-enhancer` (v1.5 → v1.6), in canonical and in the
+copies of `Universal-skills`.
+
+#### Changed
+
+- **`skill-creator` §2 gives one command sequence for every harness.** `init_skill.py` runs from the
+  project root with `--path`, and `validate_skill.py` checks the same directory. A table names the
+  directory where each harness finds project skills: `.claude/skills` for Claude Code,
+  `.agents/skills` for Codex and Antigravity. Before, the example had no `--path`, so in a project
+  that configures no `skills_root` the skeleton landed in the current directory.
+
+#### Fixed
+
+- **`SKILL_TEMPLATE.md` quotes the `description` placeholder.** Before, the placeholder held an
+  unquoted `: `, and strict YAML parsers rejected the frontmatter of every new draft.
+- **`package_skill.py` refuses frontmatter that strict YAML parsers reject**, with exit 1 and no
+  archive. It uses the check of `validate_skill.py`. Before, it read `name:` and `description:` line
+  by line and archived such a skill. Without PyYAML it also refuses an unquoted `: `, which
+  `validate_skill.py` reports there as a warning.
+- **`analyze_gaps.py` reports the same frontmatter as a blocking gap.** Before, it exited 0 where
+  `validate_skill.py` exited 1.
+- **The check that runs without PyYAML ignores a `: ` inside a YAML comment.**
+
+#### Added
+
+- **`validate_skill.py`, `package_skill.py` and `analyze_gaps.py` reject a description that still
+  holds the `[TRIGGER…]` slot of the template.** Other brackets in a description are accepted. The
+  verdict of `analyze_gaps.py` is unchanged on the 47 skills of this repository and the 23 of
+  `Universal-skills`.
+- **Tests.** `test_draft_gates.py` runs a generated draft through the validator and the packager.
+  `tests/test_inline_efficiency.py` holds the three frontmatter functions and the four patterns that
+  the two gates share byte-identical, and compares the verdicts of both gates on a frontmatter
+  defect.
+
 ### **v3.58.0 — The loaded prompts drop pressure wording, dead references and three contradictions (TASK 146)**
 
 A prompt audit of the configuration that loads into a session. The target is a model that follows

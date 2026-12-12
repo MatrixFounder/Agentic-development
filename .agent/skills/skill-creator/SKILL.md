@@ -2,7 +2,7 @@
 name: skill-creator
 description: Use when creating new Agent Skills, upgrading existing skills, running evals to test a skill, benchmarking skill performance, or optimizing a skill's description for better triggering accuracy. Guidelines for Gold Standard skill structures.
 tier: 2
-version: 2.5
+version: 2.6
 ---
 # Skill Creator Guide
 
@@ -125,7 +125,9 @@ Template: `assets/SKILL_TEMPLATE.md`
   - `python3 scripts/validate_skill.py <skill-path> [--json] [--strict]` — validate
     structure and compliance
   - `python3 scripts/package_skill.py <skill-path> <output-dir>` — package into a `.skill`
-    file. Without the output directory the archive lands in the current directory.
+    file. Without the output directory the archive lands in the current directory. Frontmatter
+    that is not valid YAML, or a description that still holds the template's `[TRIGGER…]` slot,
+    exits 1 and creates no archive.
 - **Inputs**: skill name/path, tier, and local policy config.
 - **Outputs**: generated skeletons, `.skill` archives, and a two-list verdict —
   `errors` (blocking) and `warnings` (reported, non-blocking). `--json` emits it as
@@ -172,13 +174,25 @@ Check available MCPs — if useful for research, research in parallel via subage
 1. **Check Duplicates**: Verify in your Skill Catalog.
 2. **Initialize**:
    ```bash
-   python3 scripts/init_skill.py my-new-skill --tier 2
+   python3 <skill-creator>/scripts/init_skill.py my-new-skill --tier 2 --path <skills-dir>
    ```
+   Run it from the project root. `<skill-creator>` is the directory of this file. `<skills-dir>`
+   is the absolute path of the directory where the project keeps its skills. A harness finds a
+   project skill only in its own directory:
+
+   | Harness | `<skills-dir>` |
+   | :--- | :--- |
+   | Claude Code | `<project>/.claude/skills` |
+   | Codex, Antigravity | `<project>/.agents/skills` |
+
+   A project that names another directory in its instructions keeps its skills there. Without
+   `--path` the skeleton goes to `project_config.skills_root`, by default the current directory,
+   where no harness looks.
 3. **Populate**: Edit the auto-generated `SKILL.md`. Fill in Red Flags, description, Execution Mode, Script Contract, Safety Boundaries, Validation Evidence. Consult `references/skill_design_patterns.md` and `references/writing_skills_best_practices_anthropic.md`.
 4. **Cleanup**: Remove unused placeholder files/directories created by init.
 5. **Validate**:
    ```bash
-   python3 scripts/validate_skill.py ../my-new-skill
+   python3 <skill-creator>/scripts/validate_skill.py <skills-dir>/my-new-skill
    ```
 
 ### Test Cases

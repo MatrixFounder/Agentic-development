@@ -210,7 +210,8 @@ def _heuristic_unquoted_colon_warnings(frontmatter):
     # +2: line 1 of the file is the opening '---', so frontmatter line 1 is file line 2.
     for offset, line in enumerate(frontmatter.splitlines(), start=2):
         match = _PLAIN_SCALAR_RE.match(line)
-        if match and ": " in match.group("value"):
+        # ` #` starts a YAML comment, and a comment may hold ': '.
+        if match and ": " in re.split(r"[ \t]#", match.group("value"), maxsplit=1)[0]:
             warnings.append(
                 f"Frontmatter line {offset}: '{match.group('key')}' is an unquoted scalar "
                 "containing ': ' — strict YAML parsers reject it. Quote the value. "
@@ -244,6 +245,25 @@ def check_frontmatter_strict(frontmatter):
         ], []
 
     return [], []
+
+
+# The slot `init_skill.py` writes into a new draft: `[TRIGGER: …]` from
+# assets/SKILL_TEMPLATE.md, `[TRIGGER]` from its fallback text.
+_TEMPLATE_SLOT_RE = re.compile(r"\[TRIGGER\b[^\]]*\]")
+
+
+def check_description_filled(description) -> list[str]:
+    """Errors for a description that still holds the generator's `[TRIGGER…]` slot.
+
+    The draft is valid YAML and starts with "Use when", so no other rule stops it. Only that
+    slot counts: other brackets occur in finished descriptions (`[[wikilinks]]`, `[--flag]`).
+    Slots in the body are the `[Lazy]` rule of skill-enhancer/scripts/analyze_gaps.py.
+    """
+    match = _TEMPLATE_SLOT_RE.search(str(description))
+    if not match:
+        return []
+    return [f"Description still holds the template slot '{match.group(0)}'. "
+            "Replace it with the situations that trigger the skill."]
 
 
 def extract_body_content(file_path: str) -> str:
@@ -512,6 +532,7 @@ def validate_skill(skill_path, config, strict_exec_policy=False, json_output=Fal
                     errors.append("Frontmatter missing 'description'")
                 else:
                     desc = meta['description']
+                    errors.extend(check_description_filled(desc))
                     # CSO Rule 1: Configured Prefixes (optional, configurable)
                     enforce_cso_prefix = validation_config.get('enforce_cso_prefix', True)
                     allowed_prefixes = validation_config.get('allowed_cso_prefixes', [])

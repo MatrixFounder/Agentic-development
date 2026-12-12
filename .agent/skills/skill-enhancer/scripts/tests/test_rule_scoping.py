@@ -36,6 +36,11 @@ sys.path.insert(0, str(SCRIPTS))
 
 import analyze_gaps  # noqa: E402
 
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
 ANALYZE = SCRIPTS / "analyze_gaps.py"
 
 
@@ -73,11 +78,11 @@ def write_skill(root, name, body, *, description=None, examples=True,
     return skill
 
 
-def run_json(skill_dir, *args, cwd=None):
+def run_json(skill_dir, *args, cwd=None, env=None):
     proc = subprocess.run(
         [sys.executable, str(ANALYZE), str(skill_dir), "--json", *args],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
-        cwd=str(cwd or Path(skill_dir).parent),
+        cwd=str(cwd or Path(skill_dir).parent), env=env,
     )
     return proc.returncode, json.loads(proc.stdout)
 
@@ -410,6 +415,55 @@ class TestGateAgreement(unittest.TestCase):
             cwd=str(repo), env=env).returncode
         self.assertEqual(analyze_rc, validate_rc,
                          "the two gates disagree about skills/pdf again")
+
+
+class TestFrontmatterRules(unittest.TestCase):
+    """Two rules shared with validate_skill.py: strict YAML, and the template's slot."""
+
+    BROKEN = "Use when auditing a draft: strict parsers reject this."
+
+    def _report(self, description, env=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = write_skill(tmp, "fmskill", "## Notes\nNothing here.\n",
+                                description=description)
+            return run_json(skill, env=env)
+
+    @unittest.skipIf(yaml is None, "PyYAML is not installed")
+    def test_frontmatter_that_strict_yaml_rejects_is_a_gap(self):
+        code, report = self._report(self.BROKEN)
+        hits = gaps_matching(report, "Structure")
+        self.assertEqual(len(hits), 1, report["gaps"])
+        self.assertIn("Strict YAML Parse Error", hits[0])
+        self.assertEqual(code, 1)
+
+    def test_without_pyyaml_it_is_an_advisory(self):
+        """The same severity as in validate_skill.py: the stdlib heuristic only warns."""
+        with tempfile.TemporaryDirectory() as shadow:
+            (Path(shadow) / "yaml.py").write_text(
+                "raise ImportError('hidden by the test')\n", encoding="utf-8")
+            code, report = self._report(self.BROKEN, env={**os.environ, "PYTHONPATH": shadow})
+        hits = advisories_matching(report, "Structure")
+        self.assertEqual(len(hits), 1, report["advisories"])
+        self.assertIn("unquoted scalar", hits[0])
+        self.assertEqual(code, 0, report["gaps"])
+
+    def test_the_template_slot_in_the_description_is_a_gap(self):
+        for description in ('"Use when [TRIGGER: specific symptoms or situations]..."',
+                            '"Use when [TRIGGER]... (One-line constraints)"'):
+            with self.subTest(description=description):
+                code, report = self._report(description)
+                hits = gaps_matching(report, "CSO")
+                self.assertEqual(len(hits), 1, report["gaps"])
+                self.assertIn("template slot '[TRIGGER", hits[0])
+                self.assertEqual(code, 1)
+
+    def test_a_finished_description_is_clean(self):
+        for description in ('"Use when auditing a draft: strict parsers accept this."',
+                            '"Use when a page holds [[wikilinks]] or `tool [--page-size a4]`."'):
+            with self.subTest(description=description):
+                code, report = self._report(description)
+                self.assertEqual(report["gaps"], [])
+                self.assertEqual(code, 0)
 
 
 class TestStructureScoping(unittest.TestCase):

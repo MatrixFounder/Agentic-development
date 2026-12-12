@@ -21,37 +21,44 @@ from pathlib import Path
 # locale. See skill_utils and docs/issues/human-cli-output-locale-class.md.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try:
-    from scripts.skill_utils import install_human_channel
+    from scripts.skill_utils import VanillaYamlParser, install_human_channel
+    from scripts.validate_skill import (
+        check_description_filled, check_frontmatter_strict, extract_frontmatter)
 except ImportError:
-    from skill_utils import install_human_channel
+    from skill_utils import VanillaYamlParser, install_human_channel
+    from validate_skill import (
+        check_description_filled, check_frontmatter_strict, extract_frontmatter)
 
 
 def _quick_validate(skill_path):
-    """Basic validation of a skill. Returns (valid: bool, message: str)."""
+    """Basic validation of a skill. Returns (valid: bool, message: str).
+
+    The frontmatter rules are those of `validate_skill.py`. One is stricter here: without
+    PyYAML the validator reports an unquoted ': ' as a warning, and this refuses it, because
+    the archive goes to a reader whose parser is unknown.
+    """
     skill_path = Path(skill_path)
     skill_md = skill_path / "SKILL.md"
     if not skill_md.exists():
         return False, "SKILL.md not found"
-    content = skill_md.read_text(encoding="utf-8")
-    if not content.startswith("---"):
-        return False, "No YAML frontmatter found"
-    match = re.match(r"^---\n(.*?)\n---", content, re.DOTALL)
-    if not match:
-        return False, "Invalid frontmatter format"
-    fm_text = match.group(1)
-    name = ""
-    description = ""
-    for line in fm_text.split("\n"):
-        if line.startswith("name:"):
-            name = line[len("name:"):].strip().strip("\"'")
-        elif line.startswith("description:"):
-            description = line[len("description:"):].strip().strip("\"'")
+    frontmatter, err = extract_frontmatter(skill_md)
+    if err:
+        return False, err
+    errors, warnings = check_frontmatter_strict(frontmatter)
+    if errors or warnings:
+        return False, "; ".join(errors + warnings)
+    meta = VanillaYamlParser().parse(frontmatter)
+    name = str(meta.get("name") or "")
+    description = meta.get("description")
     if not name:
         return False, "Missing 'name' in frontmatter"
     if not description:
         return False, "Missing 'description' in frontmatter"
     if not re.match(r"^[a-z0-9-]+$", name):
         return False, f"Name '{name}' should be kebab-case"
+    unfilled = check_description_filled(description)
+    if unfilled:
+        return False, unfilled[0]
     return True, "Skill is valid!"
 
 # Patterns to exclude when packaging skills.

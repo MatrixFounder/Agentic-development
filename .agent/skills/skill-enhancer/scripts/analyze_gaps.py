@@ -60,6 +60,73 @@ def extract_frontmatter(file_path):
         return None, "", f"File Error: {str(e)}", 0
 
 
+# The frontmatter rules, down to `check_description_filled`, are copied verbatim from
+# skill-creator/scripts/validate_skill.py: the two gates return one verdict on one file.
+_PLAIN_SCALAR_RE = re.compile(r'^(?P<key>[A-Za-z0-9_.-]+):[ \t]+(?P<value>[^\s"\'#|>&*!\[{].*)$')
+
+
+def _heuristic_unquoted_colon_warnings(frontmatter):
+    """Stdlib-only floor for the strict-YAML check: flag plain scalars holding ': '."""
+    warnings = []
+    # +2: line 1 of the file is the opening '---', so frontmatter line 1 is file line 2.
+    for offset, line in enumerate(frontmatter.splitlines(), start=2):
+        match = _PLAIN_SCALAR_RE.match(line)
+        # ` #` starts a YAML comment, and a comment may hold ': '.
+        if match and ": " in re.split(r"[ \t]#", match.group("value"), maxsplit=1)[0]:
+            warnings.append(
+                f"Frontmatter line {offset}: '{match.group('key')}' is an unquoted scalar "
+                "containing ': ' — strict YAML parsers reject it. Quote the value. "
+                "(Install PyYAML for an exact check instead of this heuristic.)"
+            )
+    return warnings
+
+
+def check_frontmatter_strict(frontmatter):
+    """Second-opinion strict-YAML check on the frontmatter block. Returns (errors, warnings).
+
+    VanillaYamlParser is lenient — it splits on the first ':' and keeps the remainder as a
+    plain scalar — so `description: Use when X: "Y"` validates green here while strict YAML
+    1.1/1.2 parsers (Obsidian, VSCode preview, js-yaml, PyYAML) reject the whole block and
+    render the skill card as a parse error. PyYAML stays soft-optional: without it the
+    heuristic above can only warn, never fail.
+    """
+    try:
+        import yaml
+    except ImportError:
+        return [], _heuristic_unquoted_colon_warnings(frontmatter)
+
+    try:
+        yaml.safe_load(frontmatter)
+    except yaml.YAMLError as e:
+        detail = " ".join(str(e).split())
+        return [
+            "Strict YAML Parse Error: frontmatter is rejected by strict YAML parsers, so "
+            f"previews (Obsidian/VSCode/js-yaml) render the skill card as an error: {detail}. "
+            "Quote any value containing ': ' — e.g. description: \"Use when X: Y\"."
+        ], []
+
+    return [], []
+
+
+# The slot `init_skill.py` writes into a new draft: `[TRIGGER: …]` from
+# assets/SKILL_TEMPLATE.md, `[TRIGGER]` from its fallback text.
+_TEMPLATE_SLOT_RE = re.compile(r"\[TRIGGER\b[^\]]*\]")
+
+
+def check_description_filled(description) -> list[str]:
+    """Errors for a description that still holds the generator's `[TRIGGER…]` slot.
+
+    The draft is valid YAML and starts with "Use when", so no other rule stops it. Only that
+    slot counts: other brackets occur in finished descriptions (`[[wikilinks]]`, `[--flag]`).
+    Slots in the body are the `[Lazy]` rule of skill-enhancer/scripts/analyze_gaps.py.
+    """
+    match = _TEMPLATE_SLOT_RE.search(str(description))
+    if not match:
+        return []
+    return [f"Description still holds the template slot '{match.group(0)}'. "
+            "Replace it with the situations that trigger the skill."]
+
+
 def _normalize_section_title(value: str) -> str:
     lowered = value.lower()
     lowered = re.sub(r"[^a-z0-9\s]", " ", lowered)
@@ -500,6 +567,12 @@ def analyze_skill(skill_path, config, json_output=False, strict=False):
         gaps.append(f"[Structure] {err}")
         meta = {}
     else:
+        # Same severities as validate_skill.py: a parse error blocks, and the
+        # heuristic that stands in for a missing PyYAML only advises.
+        strict_errors, strict_warnings = check_frontmatter_strict(fm_str)
+        gaps.extend(f"[Structure] {msg}" for msg in strict_errors)
+        advisories.extend(f"[Structure] {msg}" for msg in strict_warnings)
+
         parser = skill_utils.VanillaYamlParser()
         try:
             meta = parser.parse(fm_str)
@@ -514,6 +587,7 @@ def analyze_skill(skill_path, config, json_output=False, strict=False):
     # 2. Check CSO (Description)
     if 'description' in meta:
         desc = meta['description']
+        gaps.extend(f"[CSO] {msg}" for msg in check_description_filled(desc))
         # `enforce_cso_prefix` is honoured here for the same reason
         # validate_skill.py honours it: a project that has turned the prefix rule
         # off has turned it off for both gates, or the two disagree about one file.

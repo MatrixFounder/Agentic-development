@@ -98,11 +98,12 @@ def test_creator_and_enhancer_copies_agree():
         assert cie_creator(content) == cie_enhancer(content), content[:40]
 
 
-# --- drift guard, widened: nine functions are now duplicated, not one -------
+# --- drift guard, widened: twelve functions are now duplicated, not one -----
 #
 # `check_inline_efficiency` was the first function the two gates carried
 # verbatim. WI-033 (Universal-skills) added eight more — code masking, the
-# section helpers, the execution-policy rule — because the two gates must not
+# section helpers, the execution-policy rule — and the frontmatter rules are
+# three more (strict YAML, the template slot), because the two gates must not
 # reach different verdicts about the same SKILL.md, and neither may import from
 # the other (a skill has to run in isolation, including as a packaged archive).
 #
@@ -121,6 +122,18 @@ SHARED_FUNCTIONS = [
     "_has_real_files",
     "_section_body_lines",
     "check_validation_evidence_size",
+    "_heuristic_unquoted_colon_warnings",
+    "check_frontmatter_strict",
+    "check_description_filled",
+]
+
+# A shared function reads these. Identical functions over different patterns
+# would still return different verdicts.
+SHARED_PATTERNS = [
+    "_FENCE_RE",
+    "_INLINE_CODE_RE",
+    "_PLAIN_SCALAR_RE",
+    "_TEMPLATE_SLOT_RE",
 ]
 
 # `extract_frontmatter` differs ON PURPOSE: analyze_gaps.py returns a fourth
@@ -133,6 +146,14 @@ def _function_source(path: Path, name: str):
     source = path.read_text(encoding="utf-8")
     for node in ast.parse(source).body:
         if isinstance(node, ast.FunctionDef) and node.name == name:
+            return ast.get_source_segment(source, node)
+    return None
+
+
+def _pattern_source(path: Path, name: str):
+    source = path.read_text(encoding="utf-8")
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and [getattr(t, "id", None) for t in node.targets] == [name]:
             return ast.get_source_segment(source, node)
     return None
 
@@ -152,6 +173,14 @@ def test_every_shared_function_is_byte_identical():
             f"the two copies of {name}() have drifted. Make them identical "
             f"again rather than relaxing this test — a check that differs "
             f"between the two gates is how WI-033 started.")
+
+
+def test_every_shared_pattern_is_byte_identical():
+    for name in SHARED_PATTERNS:
+        a = _pattern_source(CREATOR, name)
+        b = _pattern_source(ENHANCER, name)
+        assert a is not None, f"{name} missing from validate_skill.py"
+        assert a == b, f"the two copies of {name} have drifted"
 
 
 def test_the_shared_inventory_is_not_quietly_incomplete():
@@ -197,3 +226,28 @@ def test_a_rule_in_both_gates_carries_the_same_severity():
                 f"{tool.name} blocks on a house-convention section")
             assert [x for x in doc[advisory] if "Red Flags" in x], (
                 f"{tool.name} stopped reporting the missing section at all")
+
+
+def test_a_frontmatter_defect_gets_one_verdict_from_both_gates():
+    """Broken YAML once passed analyze_gaps.py and failed validate_skill.py."""
+    import importlib.util
+    import subprocess
+    import tempfile
+
+    has_yaml = importlib.util.find_spec("yaml") is not None
+    for description, verdict in (
+            ("Use when a colon is not quoted: strict YAML rejects this.", int(has_yaml)),
+            ('"Use when [TRIGGER: specific symptoms or situations]..."', 1),
+            ('"Use when a colon is quoted: strict YAML accepts this."', 0)):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = Path(tmp) / "fmskill"
+            (skill / "examples").mkdir(parents=True)
+            (skill / "examples" / "e.md").write_text(
+                "# Example\n\nLong enough to clear the size floor.\n", encoding="utf-8")
+            (skill / "SKILL.md").write_text(
+                f"---\nname: fmskill\ndescription: {description}\ntier: 2\nversion: 1.0\n"
+                "---\n# fmskill\n\nBody.\n", encoding="utf-8")
+            for tool in (CREATOR, ENHANCER):
+                got = subprocess.run([sys.executable, str(tool), str(skill)],
+                                     capture_output=True, cwd=str(REPO)).returncode
+                assert got == verdict, f"{tool.name} returned {got} on: {description}"

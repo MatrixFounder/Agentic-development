@@ -2,7 +2,7 @@
 name: skill-enhancer
 description: Use when you need to audit, fix, or improve an existing agent skill to meet Gold Standard compliance.
 tier: 2
-version: 1.5
+version: 1.6
 ---
 # Skill Enhancer
 
@@ -18,6 +18,9 @@ version: 1.5
 
 ## 2. Capabilities
 - **Audit**: Detect gaps (missing Red Flags, oversized inline blocks, poor CSO, weak language) using `analyze_gaps.py`.
+- **Frontmatter Audit**: Frontmatter that strict YAML parsers reject, and a description that
+  still holds the template's `[TRIGGER…]` slot, are blocking gaps, as in `validate_skill.py`.
+  Without PyYAML an unquoted `: ` is reported as an advisory only.
 - **Rule scoping**: the analyser reads prose, not code. Fenced blocks and inline
   code spans are masked before the prose rules run, `[--flag VALUE]` is CLI usage
   notation rather than an unfilled slot, and `/tmp/out.pdf` in a reproducible

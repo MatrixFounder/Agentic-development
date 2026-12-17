@@ -11,7 +11,7 @@ SKIP_DIRS = {
 }
 
 CODE_EXTENSIONS = {
-    '.js', '.ts', '.jsx', '.tsx', '.py', '.go', '.java',
+    '.js', '.mjs', '.ts', '.jsx', '.tsx', '.py', '.go', '.java',
     '.rb', '.php', '.sol', '.rs', '.cs', '.swift',
 }
 

@@ -270,6 +270,19 @@ def test_secret_scanner_no_phantom_redos_warning(tmp_project, capsys, monkeypatc
     assert "ReDoS guard" in capsys.readouterr().err
 
 
+# --- Source inventory ------------------------------------------------------
+
+@pytest.mark.parametrize("scan", [scan_code_patterns, scan_secrets, scan_mcp_agentic])
+def test_javascript_module_is_scanned(tmp_project, scan):
+    """The shared source inventory includes JavaScript ES modules (SEC-1)."""
+    _write(tmp_project / "module.mjs", "export const answer = 42;\n")
+
+    result = scan(str(tmp_project))
+
+    assert result["scanned_files"] == 1
+    assert result["skipped_files"] == 0
+
+
 # --- Self-exclusion (pre-existing behavior) -------------------------------
 
 def test_self_exclusion_skill_dir():

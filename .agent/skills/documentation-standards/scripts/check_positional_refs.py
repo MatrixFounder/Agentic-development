@@ -39,6 +39,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -965,11 +966,24 @@ def collect_docs(root: Path, changed: set[str], scan_all: list[str] | None) -> l
     return sorted(d for d in changed if d.endswith(".md") and (root / d).is_file())
 
 
+def primary_markdown(root: Path) -> set[str]:
+    """Markdown files owned by the current worktree, including untracked, non-ignored files."""
+    root = root.resolve()
+    paths = _git(root, "-c", "core.quotepath=false", "ls-files",
+                 "--cached", "--others", "--exclude-standard", "--", "*.md")
+    documents = set()
+    for rel in paths:
+        path = root / rel
+        if path.is_file() and path.resolve() == path:
+            documents.add(rel)
+    return documents
+
+
 def docs_citing(
     root: Path,
     index: dict[str, list[str]],
     changed: set[str],
-    scan_all: list[str] | None,
+    corpus: Iterable[str],
 ) -> set[str]:
     """Return documents that CITE a file the current change touched.
 
@@ -977,7 +991,7 @@ def docs_citing(
         root: Repository root.
         index: Suffix index built by :func:`build_suffix_index`.
         changed: Paths belonging to the current change.
-        scan_all: Corpus to search, or ``None`` to search every tracked Markdown file.
+        corpus: Repo-relative Markdown files to search.
 
     Returns:
         Repo-relative Markdown paths citing at least one changed file.
@@ -991,7 +1005,6 @@ def docs_citing(
     if not changed:
         return set()
 
-    corpus = collect_docs(root, set(), scan_all if scan_all is not None else ["."])
     citing: set[str] = set()
     for doc in corpus:
         try:
@@ -1003,7 +1016,7 @@ def docs_citing(
                 continue
             candidates = index.get(ref.path, [])
             if (root / ref.path).is_file():
-                candidates = [os.path.normpath(ref.path)]
+                candidates = [Path(os.path.normpath(ref.path)).as_posix()]
             if len(candidates) == 1 and candidates[0] in changed:
                 citing.add(doc)
                 break
@@ -1094,8 +1107,10 @@ def run(
         report.notes.append("no tracked files: every reference will fail to resolve")
 
     docs = collect_docs(root, changed, scan_all)
+    owned_docs = primary_markdown(root) if fix or (targets_changed and scan_all is None) else set()
     if targets_changed:
-        docs = sorted(set(docs) | docs_citing(root, index, changed, scan_all))
+        corpus = owned_docs if scan_all is None else docs
+        docs = sorted(set(docs) | docs_citing(root, index, changed, corpus))
     report.doc_count = len(docs)
 
     for doc in docs:
@@ -1118,7 +1133,7 @@ def run(
                 else:
                     report.referent_missing += 1
 
-        if fix:
+        if fix and Path(doc).as_posix() in owned_docs:
             report.fixed_count += repair_document(root, doc, doc_findings)
 
         for ref in extract_ordinal_refs(doc, text):

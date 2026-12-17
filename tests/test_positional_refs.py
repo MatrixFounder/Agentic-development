@@ -961,6 +961,32 @@ class TestTargetsChangedScope(ReferentRepo):
         self.assertEqual(targeted.doc_count, 1)
         self.assertEqual(self._kinds(targeted), ["REFERENT_MOVED"])
 
+    def test_fix_excludes_ignored_docs_and_nested_worktrees(self):
+        reference = "see `app.py:3` `return handle(x)`\n"
+        live = self._doc(reference)
+        (self.root / ".gitignore").write_text("tmp/\n.agent/sessions/\n")
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-q", "-m", "doc")
+        (self.root / "tmp").mkdir()
+        _git(self.root, "worktree", "add", "--detach", "tmp/pinned", "HEAD")
+        pinned = self.root / "tmp/pinned/docs/note.md"
+        (self.root / ".agent/sessions/prior").mkdir(parents=True)
+        archive = self._doc(reference, name=".agent/sessions/prior/PLAN.md")
+        scratch = self._doc(reference, name="tmp/scratch.md")
+        protected = {doc: doc.read_bytes() for doc in (pinned, archive, scratch)}
+        self.src.write_text("inserted\nalpha\nbeta\n    return handle(x)\ndelta\n")
+
+        # EXPECTED_FAIL_REASON: target selection walks ignored directories before repair.
+        targeted = cpr.run(self.root, "HEAD", None, targets_changed=True, fix=True)
+        self.assertEqual(targeted.fixed_count, 1)
+        self.assertIn("app.py:4", live.read_text())
+        self.assertEqual({doc: doc.read_bytes() for doc in protected}, protected)
+
+        # A read-only scan may inspect an explicitly requested archive.
+        explicit = cpr.run(self.root, "HEAD", ["tmp", ".agent/sessions"], fix=True)
+        self.assertEqual(explicit.fixed_count, 0)
+        self.assertEqual({doc: doc.read_bytes() for doc in protected}, protected)
+
 
 class TestAllAcceptsFiles(ReferentRepo):
     """R6 — a living corpus is named as files and directories, not as one directory."""

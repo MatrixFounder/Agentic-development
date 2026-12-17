@@ -187,7 +187,9 @@ python3 .agent/skills/documentation-standards/scripts/check_positional_refs.py -
 python3 .agent/skills/documentation-standards/scripts/check_positional_refs.py --targets-changed --fix
 ```
 
-`--targets-changed` selects documents **citing** a file the change touched. Default diff scope
+`--targets-changed` selects documents **citing** a file the change touched. Its default corpus is the current Git working tree.
+Ignored files and nested worktrees are excluded. An explicit `--all` may inspect those files.
+`--fix` writes only Markdown files owned by the current working tree. Default diff scope
 selects documents the change *edited*, so a commit touching only sources scans nothing — while being
 exactly the commit that shifts the cited lines.
 

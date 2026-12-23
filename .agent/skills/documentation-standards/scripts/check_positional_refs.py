@@ -374,6 +374,10 @@ def _git(root: Path, *args: str) -> list[str]:
             ["git", "-C", str(root), *args],
             capture_output=True,
             text=True,
+            # Git prints paths in UTF-8 on every OS; the default here is the host code page.
+            # A name outside UTF-8 is legal on Linux and has to survive the round trip.
+            encoding="utf-8",
+            errors="surrogateescape",
             check=False,
         )
     except FileNotFoundError as exc:
@@ -1113,6 +1117,7 @@ def run(
         docs = sorted(set(docs) | docs_citing(root, index, changed, corpus))
     report.doc_count = len(docs)
 
+    not_owned = 0
     for doc in docs:
         text = (root / doc).read_text(encoding="utf-8", errors="replace")
         doc_findings: list[Finding] = []
@@ -1133,8 +1138,11 @@ def run(
                 else:
                     report.referent_missing += 1
 
-        if fix and Path(doc).as_posix() in owned_docs:
-            report.fixed_count += repair_document(root, doc, doc_findings)
+        if fix:
+            if Path(doc).as_posix() in owned_docs:
+                report.fixed_count += repair_document(root, doc, doc_findings)
+            elif any(f.kind == "REFERENT_MOVED" for f in doc_findings):
+                not_owned += 1
 
         for ref in extract_ordinal_refs(doc, text):
             report.ordinal_count += 1
@@ -1145,6 +1153,11 @@ def run(
 
         report.ordinal_out_of_scope += count_out_of_scope_ordinals(text)
 
+    if not_owned:
+        report.notes.append(
+            f"--fix left {not_owned} document(s) unchanged: ignored by git or outside this "
+            "working tree"
+        )
     if report.ordinal_count or report.ordinal_out_of_scope:
         failed = sum(1 for f in report.findings if f.kind == "ORDINAL_MISSING")
         report.notes.append(

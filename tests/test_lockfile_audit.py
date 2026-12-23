@@ -1168,6 +1168,17 @@ class TestWindowsAuditLauncher(unittest.TestCase):
                 self.assertFalse(report["summary"]["scan_complete"])
                 self.assertEqual(audit.exit_code(report, None), 3)
 
+    def test_readiness_says_that_a_cargo_subcommand_is_not_checked(self):
+        stderr = io.StringIO()
+        with tempfile.TemporaryDirectory() as project, \
+                mock.patch.object(external, "tool_launcher", lambda tool: f"/bin/{tool}"), \
+                mock.patch.object(external.sys, "stderr", stderr):
+            external.report_tool_readiness(project, "external", ["rust", "go"])
+        lines = {line.split(":")[0].strip(): line for line in stderr.getvalue().splitlines()}
+        self.assertIn("(cargo; the audit subcommand is not checked)", lines["rust-deps"])
+        self.assertIn("(cargo; the clippy subcommand is not checked)", lines["rust-lint"])
+        self.assertNotIn("not checked", lines["go-deps"])
+
     def test_readiness_precedes_scan_and_names_fallbacks(self):
         audit = _run_audit_module()
         stderr = io.StringIO()

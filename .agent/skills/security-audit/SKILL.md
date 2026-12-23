@@ -167,7 +167,8 @@ leaves the scan incomplete.
 
 **Readiness.** The CLI lists tool availability on stderr before dependency or external scanning.
 It lists selected slots and applicable fallback tools. Availability means that the audit finds a
-file it can start in PATH.
+file it can start in PATH. For `cargo audit` and `cargo clippy` it finds `cargo` only: whether the
+subcommand is installed shows when the check runs.
 The final verdict uses the results of the requested scans.
 
 On Windows, the npm and yarn checks resolve the `.exe` or the `.cmd` launcher in absolute PATH

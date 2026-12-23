@@ -106,6 +106,8 @@ def report_tool_readiness(project_path: str, scan_type: str, types: List[str]) -
         available = next((name for name in names if launchers[name]), None)
         status = f"available via {printable(Path(launchers[available]).name)}" if available else "missing"
         choices = " or ".join(names)
+        if primary[0] == "cargo":
+            choices += f"; the {primary[1]} subcommand is not checked"
         print(f"  {slot}: {status} ({choices})", file=sys.stderr)
 
 

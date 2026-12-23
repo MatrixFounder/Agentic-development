@@ -218,6 +218,53 @@ class TestCodexCriticPermissions(unittest.TestCase):
                 self.assertNotIn("you cannot compute", instructions)
 
 
+class TestFingerprintOutcomes(unittest.TestCase):
+    """A mismatch and a missing value are two cases with two outcomes.
+
+    A missing value does not go away on a new round: outside a repository every brief says
+    ``NOT COMPUTED``. A rule that restarts the round for it never ends, because
+    ``--max-iterations`` is unbounded by default.
+    """
+
+    SITES = {
+        ".agent/skills/skill-parallel-orchestration/SKILL.md":
+            ("#### 2.4.1 The freeze rule and the fingerprint", "**Teammate half:**"),
+        ".agent/workflows/vdd-multi.md":
+            ("**Step 1.0b", "**Step 1.1"),
+    }
+
+    @staticmethod
+    def _section(rel, start, end):
+        text = (PROJECT_ROOT / rel).read_text(encoding="utf-8")
+        body = text[text.index(start):]
+        return " ".join(body[:body.index(end)].split())
+
+    def test_a_mismatch_restarts_the_round_or_records_no_pass(self):
+        for rel, bounds in self.SITES.items():
+            with self.subTest(site=rel):
+                self.assertIn(
+                    "Start a fresh round on the frozen tree, or name the mismatch in the "
+                    "report and record no pass.", self._section(rel, *bounds))
+
+    def test_a_missing_value_reports_unverified_findings_without_a_restart(self):
+        for rel, bounds in self.SITES.items():
+            with self.subTest(site=rel):
+                section = self._section(rel, *bounds)
+                self.assertIn("A missing or unavailable value leaves the round unverified.",
+                              section.replace("**", ""))
+                self.assertIn(
+                    "Report the findings marked as unverified, with the reason, and record no "
+                    "pass. Do not restart the round for this reason alone", section)
+                self.assertNotIn("Withhold the round's findings", section)
+
+    def test_no_pass_has_a_verdict_and_its_consumer_does_not_rerun_it(self):
+        multi = self._section(".agent/workflows/vdd-multi.md", "## Termination", "\n---\n")
+        self.assertIn("verdict: <PASS|FAIL|UNVERIFIED (reason)>", multi)
+        gate = self._section(".agent/workflows/full-robust.md",
+                             "2. **Coverage gate", "3. **Security audit**")
+        self.assertIn("On UNVERIFIED", gate)
+
+
 class TestPartitionIsComplete(unittest.TestCase):
     """TC-03 — every carrier on disk is in exactly one declared set."""
 

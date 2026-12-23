@@ -31,7 +31,7 @@ Optional (inherit from session when omitted): `model` (e.g. `"gpt-5.4"`), `model
 - One request fans out to N agents — do not chain them sequentially.
 - Each agent gets independent context; no cross-pollination (the shared execution-evidence block from `vdd-multi` Phase 1 is the only exception — it is ground truth).
 - Ask critics to report findings and leave files and Git state untouched.
-  The orchestrator applies fixes after the round passes the fingerprint check.
+  The orchestrator applies fixes after the round returns and its fingerprints are compared.
 
 **Verification that they ran in parallel**: Codex's consolidated response should reflect all three agents in one turn. Record the concrete signal (log line / response structure) here after the first real run.
 
@@ -47,7 +47,7 @@ enforcement, confirm the parent policy blocks writes to the reviewed artifacts a
 approve them during the round.
 
 Compare the fingerprint from before the round, each critic's quoted value and the value after
-the round. A mismatch invalidates the verdict. A missing value leaves it unverified.
+the round. A mismatch invalidates the round. A missing or unavailable value leaves it unverified.
 See [the freeze rule](../SKILL.md#241-the-freeze-rule-and-the-fingerprint).
 
 ---

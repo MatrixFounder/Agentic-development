@@ -167,13 +167,18 @@ The line goes in the same block as `Tests:` and `Scan:`:
 
 **The caller compares, the role quotes.** The caller runs the fingerprint command before spawn
 and again after the last role returns. The role quotes the value from its brief. Compare the
-before and after values with each quoted value. A missing or unavailable fingerprint leaves
-the verdict unverified. A matching fingerprint attests to the measured states within the
-command's coverage. Technical read-only enforcement requires a confirmed runtime policy.
+before and after values with each quoted value. A matching fingerprint attests to the measured
+states within the command's coverage. Technical read-only enforcement requires a confirmed
+runtime policy.
 
-**A mismatch invalidates the round.** Re-take the findings against the frozen artifacts, or name the
-mismatch in the report and record no pass. A finding set describing a state that no longer exists is
+**A mismatch invalidates the round.** Start a fresh round on the frozen tree, or name the mismatch
+in the report and record no pass. A finding set describing a state that no longer exists is
 not evidence about the current one.
+
+**A missing or unavailable value leaves the round unverified.** The brief says `NOT COMPUTED`, the
+command failed on return, or a role quoted no value. Report the findings marked as unverified, with
+the reason, and record no pass. Do not restart the round for this reason alone: where the value
+cannot be computed, the next round has none either.
 
 **A mismatch has two possible authors, and they need different repairs.** The caller's own write is
 the case above. The **role's** write is the other, and re-taking findings does not repair it:

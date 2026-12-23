@@ -51,7 +51,7 @@ enforcement, confirm the parent policy blocks writes to the reviewed artifacts a
 approve them during the round.
 
 Compare the fingerprint from before the round, each critic's quoted value and the value after
-the round. A mismatch invalidates the verdict. A missing value leaves it unverified.
+the round. A mismatch invalidates the round. A missing or unavailable value leaves it unverified.
 See [the freeze rule](../SKILL.md#241-the-freeze-rule-and-the-fingerprint).
 
 The reviewer declined a write to an ignored fixture under its role instructions. No write

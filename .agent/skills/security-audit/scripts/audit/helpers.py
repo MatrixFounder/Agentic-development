@@ -19,6 +19,7 @@ from .config import (
     SEVERITY_ORDER,
     SKIP_DIRS,
     IAC_FILENAMES,
+    JS_EXTENSIONS,
 )
 
 
@@ -206,7 +207,7 @@ def detect_project_types(root_dir: str) -> List[str]:
             types.add("solidity")
         if any(f.endswith(".py") for f in files):
             types.add("python")
-        if any(f.endswith(".js") or f.endswith(".ts") for f in files):
+        if any(f.endswith(JS_EXTENSIONS) for f in files):
             types.add("javascript")
         if any(f.endswith(".rs") for f in files) or "Cargo.toml" in files:
             types.add("rust")

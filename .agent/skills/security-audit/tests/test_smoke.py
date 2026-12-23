@@ -270,6 +270,43 @@ def test_secret_scanner_no_phantom_redos_warning(tmp_project, capsys, monkeypatc
     assert "ReDoS guard" in capsys.readouterr().err
 
 
+# --- Source inventory ------------------------------------------------------
+
+MODULE_EXTENSIONS = [".mjs", ".cjs", ".mts", ".cts"]
+
+
+@pytest.mark.parametrize("extension", MODULE_EXTENSIONS)
+@pytest.mark.parametrize("scan", [scan_code_patterns, scan_secrets, scan_mcp_agentic])
+def test_javascript_module_is_scanned(tmp_project, scan, extension):
+    """The shared source inventory includes the ES and CommonJS module extensions."""
+    _write(tmp_project / f"module{extension}", "export const answer = 42;\n")
+
+    result = scan(str(tmp_project))
+
+    assert result["scanned_files"] == 1
+    assert result["skipped_files"] == 0
+
+
+@pytest.mark.parametrize("extension", MODULE_EXTENSIONS)
+def test_javascript_module_findings_are_reported(tmp_project, extension):
+    """A module reports the same findings as the same code in a `.js` file."""
+    source = 'export function run(code) { return eval(code); }\nconst password = "Tr0ub4dor3xyz";\n'
+    _write(tmp_project / "plain" / "code.js", source)
+    _write(tmp_project / "module" / f"code{extension}", source)
+
+    for scan in (scan_code_patterns, scan_secrets):
+        plain = scan(str(tmp_project / "plain"))["findings"]
+        module = scan(str(tmp_project / "module"))["findings"]
+        assert plain, scan.__name__
+        assert [f["severity"] for f in module] == [f["severity"] for f in plain]
+
+
+@pytest.mark.parametrize("extension", MODULE_EXTENSIONS)
+def test_a_project_of_modules_is_a_javascript_project(tmp_project, extension):
+    _write(tmp_project / f"module{extension}", "export const answer = 42;\n")
+    assert "javascript" in detect_project_types(str(tmp_project))
+
+
 # --- Self-exclusion (pre-existing behavior) -------------------------------
 
 def test_self_exclusion_skill_dir():

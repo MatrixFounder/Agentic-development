@@ -31,8 +31,8 @@ authorization and a fresh fork. Check the installed client's model catalog, such
 ## Fresh single-task reviewer
 
 Supply the task, review overlay, execution evidence, target runtime versions and the tree
-fingerprint in the initial brief. Include the canonical task ID and reserved round. Spawn one
-reviewer with `fork_turns: "none"`. Require the reviewer to quote the task ID, round and fingerprint
+fingerprint in the initial brief. Include the review key and reserved round. Spawn one
+reviewer with `fork_turns: "none"`. Require the reviewer to quote the review key, round and fingerprint
 in its verdict. Check the identity against the reservation and compare the before, quoted and
 after fingerprints before accepting the result. The reviewer leaves reviewed files unchanged.
 

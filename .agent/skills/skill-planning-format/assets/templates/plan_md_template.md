@@ -32,7 +32,7 @@
   - Use Cases: UC-01
   - Description File: `docs/tasks/task-{ID}-02-core-logic.md`
   - Priority: High
-  - Dependencies: Task 1.1
+  - Dependencies: Task {ID}.1
 
 ### Stage 2: Core Functionality Implementation
 [...]
@@ -77,6 +77,6 @@
 
 | Use Case | Tasks |
 |-----------|--------|
-| UC-01 | 1.1, 1.2, 2.1, 3.1 |
-| UC-02 | 1.1, 2.3, 3.2 |
+| UC-01 | {ID}.1, {ID}.2, {ID}.3, {ID}.5 |
+| UC-02 | {ID}.1, {ID}.4, {ID}.6 |
 [...]

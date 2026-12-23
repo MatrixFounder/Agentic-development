@@ -30,14 +30,14 @@ It resumes using both the session state and the per-task review checkpoint.
 
 > **Retro claim (Global Protocol):** run `python3 .agent/skills/run-feedback/scripts/run_feedback.py claim --run-id "vdd-05-run-full-task-<task-slug>"` (non-blocking; exit 6 = an outer workflow of this task owns this run's retro — fine, continue; an owner from another task is a stale claim — run-feedback §7 Retro step 1).
 
-1. **Plan parsing**: Read `docs/PLAN.md`. Extract the ordered task list (`Task X.Y`) with paths to `docs/tasks/task-{ID}-{SubID}-{slug}.md`. Respect Stage 1 / Stage 2 sectioning and dependency order. Apply `skill-spec-validator` for PLAN ↔ TASK conformance before iteration. **Flag `--dry-run`**: if present, print the planned chain (task IDs in dependency order) and exit; no execution, no state writes.
+1. **Plan parsing**: Read `docs/PLAN.md`. Extract the ordered task list (`Task X.Y`) with paths to `docs/tasks/task-{ID}-{SubID}-{slug}.md`. The file name without `.md` is the task's review key (`skill-session-state` §5.3); every checkpoint and completion record of the chain uses it. Respect Stage 1 / Stage 2 sectioning and dependency order. Apply `skill-spec-validator` for PLAN ↔ TASK conformance before iteration. **Flag `--dry-run`**: if present, print the planned chain (task IDs in dependency order) and exit; no execution, no state writes.
 2. **Per-task VDD cycle** (apply for each task in dependency order):
    - Step A — Builder: implement per `System/Agents/08_developer_prompt.md` + `tdd-stub-first` (Stub → Logic). Strict adherence to the task file; no creative reinterpretation. **Plan status**: on the first round of a task, set it `in-progress` (`skill-planning-format` §2.2). An agent dispatched to a single task skips every plan-status and checklist edit of this workflow and reports instead (`skill-planning-format` §2.2 step 7).
    <!-- loop:builder-red-loop -->
    - Step B — Verification: run `python3 tests/run_tests.py` (the project test harness; or `pytest tests/` if available) and `validate_skill.py` where the task touches `.agent/skills/`. **Red tests force a Builder loop before Sarcasmotron** — never roast a broken build. **Bound: max 3 Builder rounds**; still red after the 3rd → STOP and escalate to the user with the failing test list. Do not proceed to Step C on a red suite, and do not silently drop the failures. On a green suite, tick the task's checklist items whose deliverables are in place (`skill-planning-format` §2.2 step 6).
    - Step C — Sarcasmotron-roast: **delegate to `.agent/workflows/vdd-03-develop.md` Step 3**.
      Use its runtime selection, fresh reviewer, evidence, round reservation and integrity gate.
-     Consume only the verdict persisted by that step, using the same canonical task ID as the
+     Consume only the verdict persisted by that step, using the same review key as the
      single-task workflow.
    - Step D — Refinement loop:
      <!-- loop:dev-delegate-loop -->
@@ -47,6 +47,11 @@ It resumes using both the session state and the per-task review checkpoint.
      - On the 3rd consecutive REJECTED or interrupted attempt → STOP. **Persist failure to session-state** via Step
        4 with `--status "failed_sarcasmotron" --add_blocker "Task <name>: review bound exhausted"`,
        then escalate to the user with a digest of findings.
+     - **UNVERIFIED** → the rule of `vdd-03-develop` Step 4: STOP and give the user the report and
+       the reason. **Persist it** via Step 4 with `--status "unverified" --add_blocker "<review key>:
+       unverified, <reason>"` and without `--add_completed_task`. If the user accepts the task, it
+       merges with that decision in place of the verdict: call Step 4 with `--clear_blockers`,
+       then go to the next task.
      - APPROVED (incl. Objective Convergence) → merge task, **then call Step 4 (persist) → then Step 3 (HITL gate) → then loop to next task**. Order is load-bearing: persist BEFORE the HITL prompt so a runner crash during user wait does not lose merge state.
 3. **HITL gate (between tasks)**: After each merged task, emit a one-page digest:
    ```
@@ -55,11 +60,11 @@ It resumes using both the session state and the per-task review checkpoint.
    Continue to Task X.Y+1? [yes / pause / abort]
    ```
    **Default mode**: explicit user input required (no timeout). **Optional**: `--auto-continue=<seconds>` flag enables timeout-based auto-continue (off by default). `pause` → stop chain, leave state resumable. `abort` → stop chain, no commit, jump to Step 5 summary report.
-4. **Session-state persistence** (called from Step 2D — both APPROVED and 3-REJECTED-STOP paths). After each merge:
+4. **Session-state persistence** (called from Step 2D — the APPROVED, UNVERIFIED and 3-REJECTED-STOP paths). After each merge:
    ```bash
    python3 .agent/skills/skill-session-state/scripts/update_state.py \
      --mode "vdd-develop-all" --task "<TaskName>" --status "merged" \
-     --summary "<TaskName>: <verdict>" --add_completed_task "<TaskName>" \
+     --summary "<TaskName>: <verdict>" --add_completed_task "<review key>" \
      --add_decision "<verdict-detail>"
    ```
    See `.agent/skills/skill-session-state/SKILL.md` §3–§4. This is load-bearing for resumability — do not skip.
@@ -89,7 +94,9 @@ It resumes using both the session state and the per-task review checkpoint.
 
 ## Resumability
 Re-invoking `/vdd-develop-all` reads `.agent/sessions/latest.yaml` (see
-`skill-session-state` §2) and identifies the first non-merged task by `completed_tasks`.
+`skill-session-state` §2) and identifies the first non-merged task by `completed_tasks`. An entry
+counts for a task only when it equals the task's review key: `Task 1.1` of an earlier plan does
+not. If the plan status of a task is `done` and no entry holds its key, ask the user.
 Read the same task's review checkpoint before Step A. Resume a pending or completed
 review from Step C or D using [session-state §5.3](../skills/skill-session-state/SKILL.md#53-vdd-review-checkpoints).
 Return to Step A for a fresh task, for a reopened one, or when a spent attempt calls for rework
@@ -97,7 +104,7 @@ and rounds remain. A task that the operator reopened after its merge comes befor
 non-merged task.
 For a legacy in-flight review with no checkpoint, stop for recovery of the consumed rounds.
 
-**Behavioral smoke test**: invoke `/vdd-develop-all`, send `pause` after Task 1.1 merges, then re-invoke `/vdd-develop-all`. Chain must resume at Task 1.2 Step A — not restart from Task 1.1.
+**Behavioral smoke test**: invoke `/vdd-develop-all`, send `pause` after Task 146.1 merges, then re-invoke `/vdd-develop-all`. Chain must resume at Task 146.2 Step A — not restart from Task 146.1.
 
 ## Fallback (vendor-agnostic)
 Step C uses the single-task workflow's fresh-review dispatch and records the degraded

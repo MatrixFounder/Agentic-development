@@ -18,6 +18,7 @@ from unittest import mock
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SKILL = PROJECT_ROOT / ".agent" / "skills" / "skill-parallel-orchestration" / "SKILL.md"
 TOOL = PROJECT_ROOT / ".agent" / "tools" / "tree_fingerprint.py"
+REVIEW_STATE = PROJECT_ROOT / ".agent" / "tools" / "vdd_review_state.py"
 COMMAND = "python3 .agent/tools/tree_fingerprint.py"
 QUOTING = (".agent/workflows/vdd-multi.md", ".claude/agents/security-auditor.md")
 DROPPED = "An untracked file moves the value by appearing or disappearing"
@@ -150,6 +151,81 @@ class TestFormula(unittest.TestCase):
         untracked.write_bytes(b"after")
         self.assertNotEqual(self.repo.value(linked_tool), before)
 
+    def test_the_session_state_of_a_round_does_not_change_the_value(self):
+        """`start` writes under `.agent/sessions/`, which a manual setup may not ignore."""
+        key = "task-146-01-audit-docs"
+        before = self.repo.value()
+
+        def review(*args):
+            subprocess.run([sys.executable, REVIEW_STATE, "--task", key, *args],
+                           cwd=self.repo.path, check=True, capture_output=True, env=ENV)
+            self.assertEqual(self.repo.value(), before)
+
+        review("start", before.decode())
+        state = self.repo.path / ".agent" / "sessions" / "vdd-review.json"
+        self.assertTrue(state.is_file())
+        listed = subprocess.run(["git", "status", "--porcelain", "-uall"], cwd=self.repo.path,
+                                capture_output=True, check=True, env=ENV).stdout
+        self.assertIn(b"vdd-review.json", listed, "the fixture must not ignore the directory")
+        review("finish", "1", before.decode(), "approved")
+
+        (self.repo.path / ".agent" / "note.md").write_text("reviewed\n")
+        self.assertNotEqual(self.repo.value(), before)
+
+    def test_a_literal_pathspec_setting_does_not_empty_the_measurement(self):
+        with mock.patch.dict(ENV, GIT_LITERAL_PATHSPECS="1"):
+            before = self.repo.value()
+            (self.repo.path / "a.txt").write_text("edited\n")
+            self.assertNotEqual(self.repo.value(), before)
+
+    def test_a_tracked_session_file_does_not_change_the_value(self):
+        state = self.repo.path / ".agent" / "sessions" / "latest.yaml"
+        state.parent.mkdir(parents=True)
+        state.write_text("mode: a\n")
+        self.repo.git("add", "-A")
+        self.repo.git("commit", "-q", "-m", "state")
+        before = self.repo.value()
+        state.write_text("mode: b\n")
+        self.assertEqual(self.repo.value(), before)
+        self.repo.git("add", "-A")
+        self.assertEqual(self.repo.value(), before)
+
+    def test_a_repository_without_commits_has_a_value(self):
+        root = self.repo.path.parent / "unborn"
+        root.mkdir()
+        fresh = Repo.__new__(Repo)
+        fresh.path = root
+        fresh.git("init", "-q")
+        seen = [fresh.value()]
+        (root / "a.txt").write_text("a\n")
+        seen.append(fresh.value())
+        fresh.git("add", "a.txt")
+        seen.append(fresh.value())
+        self.assertEqual(fresh.value(), seen[-1])
+        (root / "a.txt").write_text("b\n")
+        seen.append(fresh.value())
+        (root / "a.txt").write_text("c\n")
+        seen.append(fresh.value())
+        fresh.git("add", "a.txt")
+        fresh.git("commit", "-q", "-m", "first")
+        seen.append(fresh.value())
+        self.assertEqual(len(set(seen)), len(seen), seen)
+
+    def test_a_broken_head_is_not_a_repository_without_commits(self):
+        head = (self.repo.path / ".git" / "HEAD").read_text().split()[-1]
+        (self.repo.path / ".git" / head).write_text("0123456789" * 4 + "\n")
+        proc = self.repo.run_tool()
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(proc.stdout, b"")
+
+    def test_outside_a_repository_the_tool_names_the_reason(self):
+        outside = self.repo.path.parent / "plain"
+        outside.mkdir()
+        proc = self.repo.run_tool(cwd=outside)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(proc.stdout, b"")
+        self.assertIn(b"not a git repository", proc.stderr)
+
     def test_git_failure_after_head_writes_no_fingerprint(self):
         (self.repo.path / ".git" / "index").write_bytes(b"invalid index\n")
         proc = self.repo.run_tool()
@@ -182,10 +258,13 @@ class TestText(unittest.TestCase):
         flat = " ".join(section_241().lower().split())
         for phrase in ("top level of the work tree", "ignored files",
                        "the content of a nested repository",
-                       "outside the work tree or to an ignored path"):
+                       "outside the work tree or to an ignored path",
+                       "`.agent/sessions/`", "a repository without commits",
+                       "outside a repository"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, flat)
         self.assertNotIn(DROPPED, flat)
+        self.assertNotIn("formula", flat)
 
 
 if __name__ == "__main__":

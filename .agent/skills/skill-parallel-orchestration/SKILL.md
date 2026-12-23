@@ -142,8 +142,8 @@ verdict on a tree that was never committed.
 to read. The caller's own output is outside it — the round's report, the session file, a findings
 file. Without that bound the rule forbids the caller from recording anything while a round runs.
 While a round runs, the caller writes that output outside the work tree or to an ignored path:
-the formula below hashes the content of every untracked file, so an untracked report moves the
-value.
+the fingerprint tool below hashes the content of every untracked file, so an untracked report
+moves the value.
 
 In a Git worktree, run the portable fingerprint tool:
 
@@ -153,11 +153,15 @@ python3 .agent/tools/tree_fingerprint.py
 
 The caller runs it at the top level of the work tree. It covers HEAD, porcelain status, the
 index, the tracked binary diff and the contents or stored link targets of non-ignored
-untracked files. The command works from PowerShell and Git Bash. On a Windows host without
-`python3`, use `python .agent/tools/tree_fingerprint.py`. A nonzero exit makes the fingerprint unavailable. The content of a nested repository, content inside a submodule,
-ignored files and untracked file modes are outside this measurement.
+untracked files. In a repository without commits it measures against the empty tree. The command
+works from PowerShell and Git Bash. On a Windows host without `python3`, use
+`python .agent/tools/tree_fingerprint.py`. The content of a nested repository, content inside a
+submodule, ignored files, untracked file modes and the session state under `.agent/sessions/`
+are outside this measurement.
 
-Outside a repository, use an equivalent measurement of the declared artifact set.
+A nonzero exit makes the fingerprint unavailable, and stderr names the reason. That is the case
+outside a repository: write `NOT COMPUTED (<reason>)`, and the round is unverified by the rule
+below.
 
 The line goes in the same block as `Tests:` and `Scan:`:
 

@@ -165,6 +165,15 @@ The Python tools also install with `pipx install semgrep`, `pipx install bandit`
 `pipx install pip-audit`. No CI job of this repository runs the external layer; a missing tool
 leaves the scan incomplete.
 
+**Readiness.** The CLI lists tool availability on stderr before dependency or external scanning.
+It lists selected slots and applicable fallback tools. Availability means that the audit finds a
+file it can start in PATH.
+The final verdict uses the results of the requested scans.
+
+On Windows, the npm and yarn checks resolve the `.exe` or the `.cmd` launcher in absolute PATH
+entries. Every other tool needs an `.exe`. The checks pass the existing fixed audit arguments and
+run from the isolated lockfile copy. On POSIX, they invoke `npm` and `yarn` directly.
+
 ### Exit codes and summary (TASK 118)
 
 | Exit | Condition |

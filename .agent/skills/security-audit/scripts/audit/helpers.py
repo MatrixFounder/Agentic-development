@@ -28,6 +28,40 @@ from .config import (
 TOOL_TIMEOUT = 600
 
 
+#: Tools that install a `.cmd` shim on Windows. `CreateProcess` completes a bare name with `.exe`
+#: only, so `run_tool` starts these by path.
+SHIM_TOOLS = ("npm", "yarn")
+
+
+def windows_launcher(tool: str) -> Optional[str]:
+    """Find the file that starts `tool` in the absolute entries of the Windows PATH."""
+    suffixes = (".exe", ".cmd") if tool in SHIM_TOOLS else (".exe",)
+    for entry in os.get_exec_path():
+        directory = Path(entry.strip('"'))
+        if not directory.is_absolute():
+            continue
+        for suffix in suffixes:
+            candidate = directory / f"{tool}{suffix}"
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
+def tool_launcher(tool: str) -> Optional[str]:
+    """The file that `run_tool` would start for `tool`, or None when it would find none."""
+    return windows_launcher(tool) if os.name == "nt" else shutil.which(tool)
+
+
+def launch_argv(cmd: List[str]) -> List[str]:
+    """Start a shim tool by path on Windows; every other command stays as given."""
+    if os.name != "nt" or cmd[0] not in SHIM_TOOLS:
+        return cmd
+    launcher = windows_launcher(cmd[0])
+    if launcher is None:
+        raise FileNotFoundError(f"{cmd[0]} not found in the absolute PATH entries")
+    return [launcher, *cmd[1:]]
+
+
 def run_tool(cmd: List[str], cwd: str, slot: str, where: str = ".") -> Dict:
     """Run one external tool and return its tool record (TASK 118 R1.1).
 
@@ -41,7 +75,7 @@ def run_tool(cmd: List[str], cwd: str, slot: str, where: str = ".") -> Dict:
     print(f"[*] Running: {cmd_str}", file=sys.stderr)
     sys.stderr.flush()
     try:
-        result = subprocess.run(cmd, cwd=cwd, check=False, timeout=TOOL_TIMEOUT, stdout=2)
+        result = subprocess.run(launch_argv(cmd), cwd=cwd, check=False, timeout=TOOL_TIMEOUT, stdout=2)
     except FileNotFoundError:
         print(f"[!] Tool not found: {cmd[0]}", file=sys.stderr)
         record["status"] = "not_installed"

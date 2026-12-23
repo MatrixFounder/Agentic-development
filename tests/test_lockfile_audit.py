@@ -63,6 +63,7 @@ no `.git` link or special file above the system temporary directory.
 """
 import importlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -70,6 +71,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from unittest import mock
 
@@ -325,8 +327,9 @@ class TestScanDependencies(AuditTestCase):
 
     def test_l20_timeout_reason_names_the_limit(self):
         self.lockfile("sub")
-        with mock.patch.object(scanners.subprocess, "run",
-                               side_effect=subprocess.TimeoutExpired(["npm", "audit"], 60)):
+        with mock.patch.object(scanners, "launch_argv", side_effect=lambda cmd: cmd), \
+                mock.patch.object(scanners.subprocess, "run",
+                                  side_effect=subprocess.TimeoutExpired(["npm", "audit"], 60)):
             [info] = self.infos(self.scan()["findings"])
         self.assertEqual(info["message"], "sub/package-lock.json: not audited, npm audit ran past 60 s")
 
@@ -355,8 +358,11 @@ class TestScanDependencies(AuditTestCase):
 
     def test_l15_each_audit_has_a_60_second_timeout(self):
         self.lockfile("sub")
-        with mock.patch.object(scanners.subprocess, "run", wraps=subprocess.run) as run:
+        completed = subprocess.CompletedProcess([], 0, '{"vulnerabilities":{}}', "")
+        with mock.patch.object(scanners, "launch_argv", side_effect=lambda cmd: cmd), \
+                mock.patch.object(scanners.subprocess, "run", return_value=completed) as run:
             self.scan()
+        run.assert_called_once()
         self.assertEqual(run.call_args.kwargs.get("timeout"), 60)
 
 
@@ -1060,6 +1066,130 @@ class TestPrintableBackslash(unittest.TestCase):
         self.assertEqual(helpers.printable("\\"), "\\\\")
         self.assertEqual(helpers.printable("a\\x0ab"), "a\\\\x0ab")
         self.assertEqual(helpers.printable("a\x1bb"), "a\\x1bb")
+
+
+class TestWindowsAuditLauncher(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "requires the Windows process launcher")
+    def test_windows_launcher_reaches_npm_in_both_audit_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tools = root / "audit tools"
+            tools.mkdir()
+            (tools / "npm.cmd").write_text(
+                '@echo off\n'
+                'if exist .npmrc exit /b 9\n'
+                'echo {"vulnerabilities":{}}\n',
+                encoding="ascii",
+            )
+            project = root / "project"
+            project.mkdir()
+            lockfile = project / "package-lock.json"
+            lockfile.write_text("{}", encoding="utf-8")
+            (project / "package.json").write_text("{}", encoding="utf-8")
+            (project / ".npmrc").write_text("fund=false\n", encoding="utf-8")
+
+            shutil.copy(tools / "npm.cmd", tools / "yarn.cmd")
+            (project / "yarn.lock").write_text("", encoding="utf-8")
+
+            with mock.patch.dict(os.environ, {"PATH": str(tools)}):
+                with self.subTest(path="dependencies"):
+                    result = scanners.scan_dependencies(str(project))
+                    self.assertEqual(result["npm_audit_counts"], {lockfile.name: ZERO_COUNTS})
+                with self.subTest(path="external"):
+                    records = external.run_external_tools(str(project), [])
+                    [record] = [r for r in records if r["slot"] == f"npm-audit:{lockfile.name}"]
+                    self.assertEqual((record["tool"], record["status"], record["exit_code"]),
+                                     ("npm", "ran", 0))
+                    self.assertEqual(record["command"], ["npm", "audit", "--package-lock-only"])
+                with self.subTest(path="yarn"):
+                    records = external.run_external_tools(str(project), ["javascript"])
+                    [record] = [r for r in records if r["slot"] == "yarn-audit"]
+                    self.assertEqual((record["status"], record["exit_code"]), ("ran", 0))
+                    self.assertEqual(record["command"], ["yarn", "audit"])
+
+    @unittest.skipUnless(os.name == "nt", "requires the Windows process launcher")
+    def test_readiness_agrees_with_what_the_run_can_start(self):
+        """A `.cmd` shim is available for npm and yarn, and missing for a tool started by name."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tools, project = Path(tmp) / "tools", Path(tmp) / "project"
+            tools.mkdir()
+            project.mkdir()
+            for tool in ("npm", "yarn", "semgrep"):
+                (tools / f"{tool}.cmd").write_text("@exit /b 0\n", encoding="ascii")
+            for name in ("package.json", "package-lock.json"):
+                (project / name).write_text("{}", encoding="utf-8")
+            (project / "yarn.lock").write_text("", encoding="utf-8")
+            stderr = io.StringIO()
+            with mock.patch.dict(os.environ, {"PATH": str(tools)}):
+                with mock.patch.object(external.sys, "stderr", stderr):
+                    external.report_tool_readiness(str(project), "external", ["javascript"])
+                records = external.run_external_tools(str(project), ["javascript"])
+            ran = {r["slot"].partition(":")[0]: r["status"] == "ran" for r in records}
+            for slot in ("npm-audit", "yarn-audit", "sast"):
+                with self.subTest(slot=slot):
+                    self.assertEqual(f"  {slot}: available" in stderr.getvalue(), ran[slot])
+            self.assertEqual((ran["yarn-audit"], ran["sast"]), (True, False))
+
+    def test_relative_path_does_not_supply_a_windows_npm_launcher(self):
+        with mock.patch.object(helpers.os, "get_exec_path", return_value=["", ".", "relative"]):
+            with mock.patch.object(Path, "is_file", side_effect=AssertionError("relative lookup")):
+                self.assertIsNone(helpers.windows_launcher("npm"))
+
+    def test_posix_keeps_bare_npm_and_the_existing_arguments(self):
+        command = ["npm", "audit", "--json", "--package-lock-only"]
+        with mock.patch.object(helpers.os, "name", "posix"):
+            with mock.patch.object(helpers, "windows_launcher", side_effect=AssertionError):
+                self.assertEqual(helpers.launch_argv(command), command)
+
+    def test_missing_launcher_and_registry_denial_are_distinct(self):
+        root = Path.cwd()
+        lockfile = root / "package-lock.json"
+        responses = (
+            (FileNotFoundError(), "npm is not installed"),
+            (subprocess.CompletedProcess([], 1, '{"error":{"code":"E403"}}', ""),
+             "npm audit reported an error (E403)"),
+        )
+        for outcome, reason in responses:
+            with self.subTest(reason=reason):
+                with mock.patch.object(scanners, "npm_audit_dir", return_value=nullcontext(root)), \
+                        mock.patch.object(scanners, "launch_argv", side_effect=lambda cmd: cmd), \
+                        mock.patch.object(scanners.subprocess, "run") as run:
+                    if isinstance(outcome, Exception):
+                        run.side_effect = outcome
+                    else:
+                        run.return_value = outcome
+                    _, [finding], counts = scanners._npm_audit(lockfile, str(root))
+                self.assertFalse(finding["audited"])
+                self.assertIsNone(counts)
+                self.assertIn(reason, finding["message"])
+                audit = _run_audit_module()
+                report = {"scans": {"dependencies": {"findings": [finding]}}}
+                report["summary"] = audit.summarize(report)
+                self.assertFalse(report["summary"]["scan_complete"])
+                self.assertEqual(audit.exit_code(report, None), 3)
+
+    def test_readiness_precedes_scan_and_names_fallbacks(self):
+        audit = _run_audit_module()
+        stderr = io.StringIO()
+
+        def external_scan(*args):
+            print("started external scan", file=sys.stderr)
+            return []
+
+        with mock.patch.object(audit.sys, "stderr", stderr), \
+                mock.patch.object(audit, "detect_project_types", return_value=["python"]), \
+                mock.patch.object(audit, "run_external_tools", side_effect=external_scan), \
+                mock.patch.object(external, "find_git_entry", return_value="file"), \
+                mock.patch.object(external, "find_npm_lockfiles", return_value=[]), \
+                mock.patch.object(external, "tool_launcher",
+                                  side_effect=lambda tool: tool if tool == "trufflehog" else None):
+            audit.run_full_scan(".", "external")
+        report = stderr.getvalue()
+        self.assertLess(report.index("Audit prerequisites"), report.index("started external scan"))
+        self.assertIn("secrets-tree: available via trufflehog (gitleaks or trufflehog)", report)
+        self.assertIn("secrets-history: missing (gitleaks)", report)
+        self.assertIn("python-deps: missing (pip-audit)", report)
+        self.assertNotIn("npm-audit:", report)
 
 
 if __name__ == "__main__":

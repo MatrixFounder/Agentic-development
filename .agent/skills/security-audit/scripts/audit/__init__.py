@@ -16,7 +16,9 @@ from .scanners import (
     scan_mcp_agentic,
     scan_sbom,
 )
-from .external import external_section, find_git_entry, incomplete_slots, run_external_tools
+from .external import (
+    external_section, find_git_entry, incomplete_slots, report_tool_readiness, run_external_tools,
+)
 from .helpers import detect_project_types, printable
 
 __all__ = [
@@ -33,6 +35,7 @@ __all__ = [
     "external_section",
     "find_git_entry",
     "incomplete_slots",
+    "report_tool_readiness",
     "printable",
     "detect_project_types",
 ]

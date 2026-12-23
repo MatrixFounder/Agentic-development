@@ -264,6 +264,27 @@ verifiers still found 23, 17 and 17 new regressions in three successive waves: a
 parsing or measuring code moves verdicts on inputs its own test does not hold. A fourth wave with
 a closed list of 12 items ended with one MINOR regression.
 
+### 6.5 Shared operation checks
+
+Check each condition on its own. One short record in the task file or the hand-off covers both.
+
+1. **Changed behavior.** The change alters what the callers of a shared operation observe:
+   authorization, validation, errors, side effects or ordering. A single call at a trust boundary
+   qualifies too. Before editing, list the affected calls, with indirect callers and test setup, and
+   what changes for each. At a trust boundary, validation precedes the use of the input,
+   authorization precedes any protected read or side effect, and an error discloses only what the
+   caller may see.
+2. **Narrower synchronization.** A wait, lock, flush, invalidation or transaction covers less than
+   before. One caller or an unchanged signature is no exemption. Before editing, list the work that
+   stops, who depended on it, and what does it now. Each effect removed on purpose has a test.
+
+Close the gaps and run the targeted checks before the first full regression run, or before the
+hand-off when there is none. A change that meets neither condition needs no record.
+
+**Why.** A green full run shows neither defect. Seen once, in one task: an authorization check ran
+after a storage operation, and a review of the callers found it after the gate had passed. The same
+task narrowed a wait, and ten integration cases timed out, since their setup relied on the wider one.
+
 ## 7. Language Specific Guidelines
 - **Dynamic Loading:** If you are working in a specific language, you MUST read the corresponding guideline file from `references/languages/` if it exists.
   - Go: `references/languages/golang.md`

@@ -19,7 +19,7 @@
 ### Teammate definition fields (verified)
 
 Required: `name`, `description`, `developer_instructions` (the agent's behavior — the wrapper body).
-Optional (inherit from session when omitted): `model` (e.g. `"gpt-5.4"`), `model_reasoning_effort`, `sandbox_mode` (`"read-only"` | `"workspace-write"`), `mcp_servers`, `skills.config`, `nickname_candidates` (array).
+Optional (inherit from session when omitted): `model` (e.g. `"gpt-5.4"`), `model_reasoning_effort`, `skills.config`, `nickname_candidates` (array).
 
 ---
 
@@ -30,7 +30,8 @@ Optional (inherit from session when omitted): `model` (e.g. `"gpt-5.4"`), `model
 **Invariants** (mirror parent §2.3 / §3):
 - One request fans out to N agents — do not chain them sequentially.
 - Each agent gets independent context; no cross-pollination (the shared execution-evidence block from `vdd-multi` Phase 1 is the only exception — it is ground truth).
-- **Read-only critic guarantee**: set `sandbox_mode = "read-only"` in every critic agent — the physical analogue of withholding `Bash`/`Write` from a Claude critic wrapper. Critics report findings; the orchestrator applies fixes.
+- Ask critics to report findings and leave files and Git state untouched.
+  The orchestrator applies fixes after the round passes the fingerprint check.
 
 **Verification that they ran in parallel**: Codex's consolidated response should reflect all three agents in one turn. Record the concrete signal (log line / response structure) here after the first real run.
 
@@ -38,7 +39,16 @@ Optional (inherit from session when omitted): `model` (e.g. `"gpt-5.4"`), `model
 
 ## Read-only enforcement
 
-Codex critics declare `sandbox_mode = "read-only"`. This is enforced by the runtime, not by prompt — equivalent to a Claude critic wrapper omitting `Bash`/`Write` from `tools`. Do not grant `workspace-write` to a critic; the orchestrator owns mutations.
+The [Codex subagents guide](https://learn.chatgpt.com/docs/agent-configuration/subagents#approvals-and-sandbox-controls)
+states that agents inherit the parent sandbox and approval settings. A custom role's
+`sandbox_mode` and `approval_policy` fields cannot override that policy. Instruct critics to
+report findings and leave files and Git state untouched. Before claiming technical read-only
+enforcement, confirm the parent policy blocks writes to the reviewed artifacts and cannot
+approve them during the round.
+
+Compare the fingerprint from before the round, each critic's quoted value and the value after
+the round. A mismatch invalidates the verdict. A missing value leaves it unverified.
+See [the freeze rule](../SKILL.md#241-the-freeze-rule-and-the-fingerprint).
 
 ---
 

@@ -21,6 +21,7 @@ tomorrow is in none of them and fails here.
 
 import json
 import re
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -198,6 +199,23 @@ class TestRoleQuotesFingerprint(unittest.TestCase):
             [], without,
             "manifest critics whose `evidence` field omits the quote instruction — "
             "regenerating would strip it from their wrappers: " + ", ".join(without))
+
+
+class TestCodexCriticPermissions(unittest.TestCase):
+    def test_roles_leave_permissions_to_the_parent_and_request_no_edits(self):
+        for rel in ROLE_SITES:
+            if not rel.startswith(".codex/"):
+                continue
+            with self.subTest(role=rel):
+                path = PROJECT_ROOT / rel
+                role = tomllib.loads(path.read_text(encoding="utf-8"))
+                self.assertNotIn("sandbox_mode", role)
+                self.assertNotIn("approval_policy", role)
+                self.assertEqual(path.stem, role["name"])
+                instructions = role["developer_instructions"]
+                self.assertIn("Do not edit files", instructions)
+                self.assertNotIn("You are read-only", instructions)
+                self.assertNotIn("you cannot compute", instructions)
 
 
 class TestPartitionIsComplete(unittest.TestCase):

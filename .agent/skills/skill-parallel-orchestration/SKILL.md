@@ -28,7 +28,7 @@ Walk upward from the current working directory toward the filesystem root (or st
 | `.antigravity/` directory present (provisional — ⚠️ ambiguous: Antigravity shares `AGENTS.md` w/ Codex + `~/.gemini/` w/ Gemini) | [`references/antigravity.md`](references/antigravity.md) | **Scaffold** — primitives documented (parallel ✅ async); dynamic-first (static custom-agent wrappers scaffolded); not e2e-validated |
 | None of the above, or vendor has no parallel-spawn primitive | [`references/sequential-fallback.md`](references/sequential-fallback.md) | Universal-by-design; unvalidated on non-Claude runtimes (see file for caveats) |
 
-> **Scaffold status (Tasks 080–081, 2026-06-10):** the Codex / Cursor / Antigravity / Gemini references + critic wrappers were authored from vendor docs but **not yet validated on real runtimes** — each carries a ⚠️ banner and graduates to ✅ only after one operator-run `/vdd-multi --no-fix` on the actual CLI. Scaffold critic wrappers are **generated** from one manifest by [`scripts/generate_wrappers.py`](scripts/generate_wrappers.py) (item 6e) — edit `scripts/wrappers_manifest.json`, never the generated wrappers; Claude Code stays the hand-maintained reference. `AGENTS.md` alone is **not** a Codex/Antigravity marker (cross-vendor) — Codex keys on `.codex/agents/`, Antigravity on a provisional `.antigravity/` (ambiguous); tie-break via §1.2. First-match-wins keeps Claude Code precedence in this (Claude) repo.
+> **Scaffold status (Tasks 080–081, 2026-06-10):** the Codex / Cursor / Antigravity / Gemini references + critic wrappers were authored from vendor docs but **not yet validated on real runtimes** — each carries a ⚠️ banner and graduates to ✅ only after one operator-run `/vdd-multi --no-fix` on the actual CLI. Scaffold critic wrappers are **generated** from one manifest by [`scripts/generate_wrappers.py`](scripts/generate_wrappers.py) (item 6e) — edit the manifest for shared wording and the generator for vendor-specific wording, then regenerate; Claude Code stays the hand-maintained reference. `AGENTS.md` alone is **not** a Codex/Antigravity marker (cross-vendor) — Codex keys on `.codex/agents/`, Antigravity on a provisional `.antigravity/` (ambiguous); tie-break via §1.2. First-match-wins keeps Claude Code precedence in this (Claude) repo.
 
 If `cwd` is not the project root, walk up looking for the first marker; stop at `.git/` or filesystem root. If no marker found, the skill is being invoked outside a framework-managed project — emit a warning to the caller rather than silently falling back, then load `sequential-fallback.md`.
 
@@ -64,8 +64,8 @@ If a repo carries both `CLAUDE.md` and `GEMINI.md` (multi-vendor support), the a
 
 ### 2.4 Execution evidence — the orchestrator runs it, the teammate reads it
 
-> **Scope: every spawn of a role that has no execution tool.** One reviewer or twelve critics; a
-> parallel fan-out or a single gate; any phase of any workflow. The word "teammate" below is
+> **Scope: every spawn of a role that reviews supplied execution evidence.** This includes a
+> single gate or parallel fan-out in any phase. The word "teammate" below is
 > shorthand for *the spawned role*, not for membership in a parallel batch. This is stated because
 > the narrow reading was taken and measured: the rule was written for the adversarial phase, read as
 > belonging to it, and phases 1–3 kept briefing their reviewers with commands — costing one
@@ -81,7 +81,7 @@ If a repo carries both `CLAUDE.md` and `GEMINI.md` (multi-vendor support), the a
 >
 > Two observable properties follow, and they are what to check:
 >
-> 1. No executable command appears in a read-only role's brief except in the form *already run,
+> 1. No evidence command appears in the role's brief except in the form *already run,
 >    result here*.
 > 2. For every item whose result the role is required to account for, the brief carries either the
 >    result or an honest `NOT RUN (<reason>)` line.
@@ -89,14 +89,19 @@ If a repo carries both `CLAUDE.md` and `GEMINI.md` (multi-vendor support), the a
 > Which commands those are is a per-ecosystem question (`git diff`, a build, a scanner, the
 > `Script Contract` of the role's own checklist) and belongs to the instance, not to this rule.
 
-**Teammates are read-only wherever the adapter enforces it** — Claude Code by the `tools:`
-whitelist, Codex by `sandbox_mode="read-only"`, Cursor by `readonly:true`. Two adapters do **not**
-enforce it: Gemini's whitelist is an unverified guess at the live tool registry, and Antigravity's
-`agent.json` carries no read-only field at all, so there the guarantee is a sentence in a system
-prompt — a request, not a boundary. State it that way rather than as a property, and treat the
-enforcement gap on those two as open. On the sequential role-switch path (§7) there is no separate
-teammate at all: the persona runs in the orchestrator's own session **with its tools**, and should
-therefore run the evidence itself rather than accept a claim about it.
+Claude Code limits critic tools through its whitelist. Cursor uses the `readonly:true`
+setting. Gemini's whitelist still needs verification against the live tool registry, and
+Antigravity uses an instruction to abstain from edits.
+
+**Codex critics inherit the parent turn's effective sandbox and approval policy.** The custom
+agent TOML provides instructions. `sandbox_mode` and `approval_policy` in that file have no effect
+on the inherited policy. Tell critics to report findings and refrain from edits, including
+mutation tests in the reviewed tree. Claim technical read-only enforcement only after
+confirming that the parent run blocks writes to the reviewed artifacts and cannot approve them
+during the round. See [the Codex reference](references/codex-cli.md#read-only-enforcement).
+
+On the sequential role-switch path (§7), the persona runs in the orchestrator's own session
+**with its tools** and gathers the evidence there.
 
 The consequence is a contract with two halves, and **both** halves have to be written down or the
 guarantee turns into a stall:
@@ -165,11 +170,11 @@ The line goes in the same block as `Tests:` and `Scan:`:
 - Tree fingerprint: <value> (<how it was computed>) | NOT COMPUTED (<reason>)
 ```
 
-**The caller compares, the role quotes.** Computing a fingerprint requires an execution tool, and a
-read-only role has none — instructing it to run the hash is the defect this whole section forbids.
-The role reports the value it was handed; the caller recomputes at the round's return and compares
-against the quoted value. The comparison is then anchored to what the role saw, not to what the
-caller believes it sent.
+**The caller compares, the role quotes.** The caller runs the fingerprint command before spawn
+and again after the last role returns. The role quotes the value from its brief. Compare the
+before and after values with each quoted value. A missing or unavailable fingerprint leaves
+the verdict unverified. A matching fingerprint attests to the measured states within the
+command's coverage. Technical read-only enforcement requires a confirmed runtime policy.
 
 **A mismatch invalidates the round.** Re-take the findings against the frozen artifacts, or name the
 mismatch in the report and record no pass. A finding set describing a state that no longer exists is
@@ -192,8 +197,7 @@ one state.
 
 **Teammate half:**
 
-- **Leave the artifact as you found it.** Where a check needs a planting, plant in a copy, or
-  restore in place and confirm the restore byte-identical before you report; a check you cannot run
+- **Leave the artifact as you found it.** Where a check needs a planting, plant in a separate copy. A check you cannot run
   without editing the artifact is reported as a *described* planting for the builder to run. The
   fingerprint the caller recomputes is what catches the omission, so an edit left behind is not a
   private lapse — it invalidates the round you were part of.
@@ -227,9 +231,8 @@ one state.
   recorded as *observed*, not as explained by this mechanism — see the WI-29 audit.)
 - **Never invent output for a command you did not run.** "Mock the results" is not a fallback; it is
   a fabricated gate, and it is worse than the stall it replaces because nothing downstream can see it.
-- **Quote the tree fingerprint you were given, in your report.** You cannot compute one — that needs
-  an execution tool your role does not have — so reporting the supplied value is the whole
-  obligation. It is what lets the caller detect an edit that landed while you were reading. No
+- **Quote the tree fingerprint you were given, in your report.** Leave computation to the caller.
+  The quoted value identifies the state you were assigned to review. No
   fingerprint in the brief → report `tree fingerprint absent — findings are not pinned to a tree
   state` and do not signal `clean-pass`. Same rule, same reason, as the missing evidence block: an
   explicit `NOT COMPUTED` is a claim the caller made, an absent line is a claim nobody made.
@@ -390,7 +393,7 @@ All universal concepts (§2–§6) — including merge rules and the evidence co
   empty, so its scaffolds carried nothing either). Also corrected: `security-auditor`'s "mock results if the environment
   restricts execution", which instructed fabrication of a security gate.
 - **v3.7 (2026-06-10)**: finished item 6 in-repo (Task 081). **Google Antigravity** 4th adapter (`agent.json`, dynamic-first + static custom-agent form, async parallel ✅, detection ambiguity documented). **6d**: `vdd-multi` "Fallback (Sequential)" → "**Vendor dispatch**" (resolve runtime → native adapter; sequential = documented last resort); "functionally equivalent" claim removed from `vdd-multi` + §7 (C-07). **6e**: Wave-5 **wrapper generator** (`scripts/generate_wrappers.py` + `wrappers_manifest.json` → 12 wrappers across 4 vendors, Claude excluded as donor; `--check` drift mode) + KNOWN_ISSUES drift-grep extended to all 5 wrapper dirs. Remaining for item 6: **operator e2e validation only**.
-- **v3.6 (2026-06-10)**: vendor adapter **scaffolds** for Codex CLI / Gemini CLI / Cursor (roadmap item 6, sub-tasks 6a–6c, in-repo portion). Three references (stub→full for Gemini/Cursor, NEW `codex-cli.md`) + 9 thin critic wrappers (3 vendors × logic/security/performance) at real runtime paths (`.gemini/agents/`, `.codex/agents/`, `.cursor/agents/`), all pointing at the same SOT skills + same convergence enum. Primitives **verified against primary docs** (geminicli.com, developers.openai.com/codex, cursor.com): Codex + Cursor confirm parallel Layer A (Cursor max-10; Codex consolidates); **Gemini's parallel multi-spawn is NOT documented** — the scaffold records that gap honestly rather than claiming it. §1.1 gains a Codex row (`.codex/agents/`). **Everything ships ⚠️ SCAFFOLD — not e2e-validated**; graduation to ✅ + sub-tasks 6d (sequential demotion) / 6e (drift-grep, Wave-5 generator) remain. Read-only critic guarantee mapped per vendor (`sandbox_mode="read-only"` / `readonly:true` / `tools` whitelist).
+- **v3.6 (2026-06-10)**: vendor adapter **scaffolds** for Codex CLI / Gemini CLI / Cursor (roadmap item 6, sub-tasks 6a–6c, in-repo portion). Three references (stub→full for Gemini/Cursor, NEW `codex-cli.md`) + 9 thin critic wrappers (3 vendors × logic/security/performance) at real runtime paths (`.gemini/agents/`, `.codex/agents/`, `.cursor/agents/`), all pointing at the same SOT skills + same convergence enum. Primitives **verified against primary docs** (geminicli.com, developers.openai.com/codex, cursor.com): Codex + Cursor confirm parallel Layer A (Cursor max-10; Codex consolidates); **Gemini's parallel multi-spawn is NOT documented** — the scaffold records that gap honestly rather than claiming it. §1.1 gains a Codex row (`.codex/agents/`). **Everything ships ⚠️ SCAFFOLD — not e2e-validated**; graduation to ✅ + sub-tasks 6d (sequential demotion) / 6e (drift-grep, Wave-5 generator) remain. The initial Codex mapping was corrected under VND-1. See §2.4 for current permissions.
 - **v3.5 (2026-06-10)**: R3c tier-diverse escalation **demoted to tag-only** (mini-exp 078, `docs/reviews/tier-diverse-experiment-078.md`). The pilot's premise — cross-tier agreement is stronger evidence — was refuted: tier-diverse critics produced *more* same-location overlaps but a *smaller* fraction were real (precision 0.66 vs 0.73 same-tier). Merge rule 3 gradation middle row + third bullet now tag `tier-diverse` without `+1`. The `--models` config is **retained** (078 validated it as a recall/coverage tool: highest recall, 100% pooled). Cross-vendor row stays ⏳ (item 6) — 078 tested tiers, not true vendor independence. Only mechanism-difference (R3b) escalates now.
 - **v3.4 (2026-06-10)**: R3c tier-diverse escalation (audit-067 C-08, roadmap item 7 R3c — last open slice). Merge rule 3 gains the model-independence gradation table + a third bullet: same-mechanism agreement under a tier-diverse `--models` config (critics on different model tiers, env not flattening) earns +1 for CRITICAL/HIGH only, tag `tier-diverse`. `/vdd-multi` gains `--models=logic:<t>,security:<t>,performance:<t>` (Phase 0 parse + escalation-tier resolution, Phase 1 per-critic spawn) with a `CLAUDE_CODE_SUBAGENT_MODEL` flatten-guard that downgrades to R3a. Cross-vendor row stays ⏳ (item 6). Ships as **pilot** — empirical payoff under validation (ab-experiment-075 follow-up). v3.2→3.3 were doc-only (item 9 model-pin hygiene §, item 11 evidence-contract reference bumps).
 - **v3.1 (2026-06-10)**: severity-escalation redesign (audit-067 C-08, roadmap item 7 R3a/R3b/R3d). Same-model agreement no longer auto-escalates (+1 → `corroborated` tag, severity = max); escalation survives only for different-failure-mechanism overlap at the same location; sequential fallback explicitly never escalates. Rationale: persona-differentiated same-model ensembles share error priors (arXiv:2506.07962, arXiv:2601.12307). R3c (model-heterogeneity gradation) deferred — cross-vendor form blocked by vendor adapters (roadmap item 6).

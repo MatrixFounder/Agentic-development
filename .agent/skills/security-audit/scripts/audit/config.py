@@ -10,8 +10,11 @@ SKIP_DIRS = {
     '.terraform', '.pulumi',
 }
 
+# JavaScript and TypeScript sources, ES and CommonJS module extensions included.
+JS_EXTENSIONS = ('.js', '.mjs', '.cjs', '.ts', '.mts', '.cts')
+
 CODE_EXTENSIONS = {
-    '.js', '.mjs', '.ts', '.jsx', '.tsx', '.py', '.go', '.java',
+    *JS_EXTENSIONS, '.jsx', '.tsx', '.py', '.go', '.java',
     '.rb', '.php', '.sol', '.rs', '.cs', '.swift',
 }
 

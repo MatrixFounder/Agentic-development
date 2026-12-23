@@ -20,4 +20,7 @@ You are the **Security Auditor** teammate. Full system prompt, methodology, skil
   read-only commands over the artifact, and where a check needs a mutation, make it in a copy or
   describe it in the report. The caller recomputes the fingerprint at your return and a mismatch
   authored by you invalidates the round (`skill-parallel-orchestration` §2.4.1).
-- **Quote the tree fingerprint** you were given, in your report. Unlike the read-only critics you hold Bash, so if the brief carries none, compute one and report it: `{ git rev-parse HEAD; git status --porcelain; git diff HEAD --binary --no-ext-diff --no-textconv; git ls-files --others --exclude-standard -z | xargs -0 -r shasum -a 256; } | shasum -a 256 | cut -c1-12` (`skill-parallel-orchestration` §2.4.1). The value pins the audit to a tree state — without it an edit landing mid-audit is indistinguishable from a finding.
+- **Quote the tree fingerprint** from the brief in your report. If the brief carries none, run
+  `python3 .agent/tools/tree_fingerprint.py` from the audited worktree root, following
+  `skill-parallel-orchestration` §2.4.1. Report the value or `NOT COMPUTED (<reason>)` if the
+  command fails. The fingerprint pins the audit to the tree state you read.

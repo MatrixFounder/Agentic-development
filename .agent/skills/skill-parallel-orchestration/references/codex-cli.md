@@ -1,43 +1,47 @@
-# Parallel Orchestration — OpenAI Codex CLI reference (SCAFFOLD)
+# Parallel Orchestration — Codex CLI reference
 
-> ⚠️ **SCAFFOLD — documented from primary sources (developers.openai.com/codex, fetched 2026-06-10), NOT yet validated on a real runtime.** The primitives below are transcribed from Codex's published docs, but no end-to-end `/vdd-multi` run has been executed on Codex CLI from this repo. Treat this as a *ready-to-validate* adapter: run one `--no-fix` task on a real Codex install, then graduate the banner to ✅ and record the date+version here.
+> **Validation scope, 2026-12-20.** A single fresh reviewer completed a dispatch probe
+> on Windows PowerShell with Codex CLI `0.171.0-alpha.13.2`. The full
+> `/vdd-multi --no-fix` path remains a **scaffold** pending a three-critic run with named
+> roles, overlapping execution, matched fingerprints and collected results.
 
-**Loads with**: parent `SKILL.md` when a `.codex/agents/` directory is present (parent `SKILL.md §1.1`). Note: `AGENTS.md` alone is **not** a Codex marker — it is cross-vendor; tie-break via §1.2.
-
----
+Use this reference when parent [§1.1](../SKILL.md#11-runtime-selection) selects `runtime: codex`.
 
 ## Runtime primitives
 
-| Concept (from parent §2) | Codex CLI primitive |
+| Tool | Use |
 |---|---|
-| Parallel-spawn primitive | Codex spawns specialized agents in parallel on explicit request, **waits for all, returns a consolidated response** (developers.openai.com/codex/subagents) |
-| Teammate definition | **TOML** file in `.codex/agents/<name>.toml` (project) or `~/.codex/agents/<name>.toml` (user) |
-| Teammate type selector | the agent's `name` field (the identifier Codex uses when spawning) |
-| Single-invocation multi-spawn | request multiple agents in one turn → Codex runs them concurrently and consolidates (the Layer-A analogue of Claude's multi-tool-call) |
-| Inter-teammate communication (Layer B) | not documented as peer messaging — treat as **Layer A only**; defer Layer B like Claude's |
+| `spawn_agent` | Start one agent with a self-contained brief. Use `fork_turns: "none"` for fresh review. The default, `"all"`, carries the parent's conversation. |
+| `wait_agent` | Wait for a mailbox update. Read the returned agent message or completion before applying a verdict. |
+| `send_message` | Send a message to an open agent by task path or ID. |
+| `followup_task` | Give an existing agent another task. A follow-up retains that agent's context. Use a fresh spawn for a new independent review. |
+| `interrupt_agent` | Stop the active agent turn without starting a replacement. |
+| `list_agents` | Inspect live agents in the current team. |
 
-### Teammate definition fields (verified)
+The observed session advertised four concurrent slots including the root. A
+three-critic run uses the other three when all are free. Use the limit reported by the
+current runtime. This run observed one spawn and return, and did not measure peer-to-peer
+messaging or simultaneous critic execution. For Layer B, check that the agent can address
+the peer and that the workflow authorizes exchanging findings. Layer A keeps them independent.
 
-Required: `name`, `description`, `developer_instructions` (the agent's behavior — the wrapper body).
-Optional (inherit from session when omitted): `model` (e.g. `"gpt-5.4"`), `model_reasoning_effort`, `skills.config`, `nickname_candidates` (array).
+Use the inherited model by default. Set `model` or `reasoning_effort` only with explicit
+authorization and a fresh fork. Check the installed client's model catalog, such as
+`codex debug models` when available.
 
----
+## Fresh single-task reviewer
 
-## Layer A (parallel, no peer communication) — documented, unvalidated
+Supply the task, review overlay, execution evidence, target runtime versions and the tree
+fingerprint in the initial brief. Include the canonical task ID and reserved round. Spawn one
+reviewer with `fork_turns: "none"`. Require the reviewer to quote the task ID, round and fingerprint
+in its verdict. Check the identity against the reservation and compare the before, quoted and
+after fingerprints before accepting the result. The reviewer leaves reviewed files unchanged.
 
-**Protocol step 2 (Spawn) concretely**: ask Codex to run the three critic agents on the target; Codex dispatches them in parallel and returns one consolidated result. Each critic agent is a TOML file under `.codex/agents/`.
+The probe selected `critic-logic` on a mixed checkout and returned a standalone review.
+The reviewer reported that the parent-only control was absent. Its quoted value matched both
+the PowerShell before and after readings, and Git Bash returned the same value. The reviewer
+found two wiring defects, and the full test evidence was still pending for that round.
 
-**Invariants** (mirror parent §2.3 / §3):
-- One request fans out to N agents — do not chain them sequentially.
-- Each agent gets independent context; no cross-pollination (the shared execution-evidence block from `vdd-multi` Phase 1 is the only exception — it is ground truth).
-- Ask critics to report findings and leave files and Git state untouched.
-  The orchestrator applies fixes after the round passes the fingerprint check.
-
-**Verification that they ran in parallel**: Codex's consolidated response should reflect all three agents in one turn. Record the concrete signal (log line / response structure) here after the first real run.
-
----
-
-## Read-only enforcement
+## Permissions and named roles
 
 The [Codex subagents guide](https://learn.chatgpt.com/docs/agent-configuration/subagents#approvals-and-sandbox-controls)
 states that agents inherit the parent sandbox and approval settings. A custom role's
@@ -50,27 +54,14 @@ Compare the fingerprint from before the round, each critic's quoted value and th
 the round. A mismatch invalidates the verdict. A missing value leaves it unverified.
 See [the freeze rule](../SKILL.md#241-the-freeze-rule-and-the-fingerprint).
 
----
+The reviewer declined a write to an ignored fixture under its role instructions. No write
+attempt was made. Loading the project's TOML for that named role and runtime write enforcement
+remain unverified in this probe.
 
-## Critic wrapper catalog (scaffold)
-
-Three thin wrappers, one per domain, each pointing at the same SOT skill as the Claude wrappers:
-
-| Wrapper | File | SOT skill | Scope |
-|---|---|---|---|
-| `critic-logic` | `.codex/agents/critic-logic.toml` | `.agent/skills/vdd-adversarial/SKILL.md` | logic only |
-| `critic-security` | `.codex/agents/critic-security.toml` | `.agent/skills/skill-adversarial-security/SKILL.md` | security only |
-| `critic-performance` | `.codex/agents/critic-performance.toml` | `.agent/skills/skill-adversarial-performance/SKILL.md` | performance only |
-
-All three emit the same convergence enum `clean-pass | issues-found | bikeshedding-only`. Mind v3.19.1's symlink-aware prompt-discovery work (commit `6caf8ad`) — Codex path resolution must survive symlinked framework dirs; verify during the e2e run.
-
----
-
-## Validation gate (graduate SCAFFOLD → ✅)
-
-Graduates **only after one end-to-end `/vdd-multi --no-fix` run on a real Codex CLI install**. Record run date + Codex version + parallel-execution evidence in this header. Until then the ⚠️ banner stays. These runs require an operator machine with Codex CLI installed — **not in-repo work**.
-
-## See also
-- Parent [`SKILL.md §1.1`](../SKILL.md) detection table (Codex row: `.codex/agents/`).
-- [`claude-code.md`](claude-code.md) — the complete, smoke-tested reference this scaffold mirrors.
-- [`sequential-fallback.md`](sequential-fallback.md) — last resort if a runtime exposes no parallel primitive.
+Custom role files use `name`, `description` and `developer_instructions` per the
+[custom agent schema](https://learn.chatgpt.com/docs/agent-configuration/subagents#custom-agent-file-schema).
+Installed project wrappers are `.codex/agents/critic-logic.toml`,
+`.codex/agents/critic-security.toml` and `.codex/agents/critic-performance.toml`.
+If the runtime cannot select a named role, record it and use an available role with a
+self-contained brief for single-task review. A three-critic run should use the selected
+adapter's supported dispatch form and record the roles and validation scope.

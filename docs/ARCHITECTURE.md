@@ -214,9 +214,14 @@ Each Python script that a committed allow rule names, and `run_audit.py` of a lo
 
 ### Shared infrastructure (both layers)
 
-- **Session state**: `.agent/sessions/latest.yaml`, updated under a lock on `.agent/sessions/latest.yaml.lock`: `fcntl` on POSIX and `msvcrt` on Windows (via `skill-session-state`). Safe for concurrent writes from parallel teammates.
+- **Session state**: `.agent/sessions/latest.yaml` uses the lock on `.agent/sessions/latest.yaml.lock` through `fcntl` on POSIX and `msvcrt` on Windows.
+  The VDD checkpoints in `.agent/sessions/vdd-review.json` use the same lock.
+  Both files are local to a worktree.
 - **Source of truth**: methodology lives in `.agent/skills/*/SKILL.md` (critics) and `System/Agents/*.md` (pipeline roles). Wrapper files in `.claude/agents/` are thin adapters, not duplicated content.
-- **Vendor portability**: `.claude/agents/` is Claude Code specific. Other vendors resolve their own native parallel adapter via `skill-parallel-orchestration` §1.1. Codex, Cursor and Antigravity each have a documented parallel primitive, none of them validated end to end. Sequential role-switching is the last resort for a runtime with no primitive, documented per workflow under its vendor-dispatch section.
+- **Vendor portability**: `skill-parallel-orchestration` §1.1 resolves the native adapter
+  using the confirmed runtime, then live tools, then installation markers. A single
+  fresh Codex reviewer has been exercised. Adapter references record the bounds of
+  validation and the circumstances for degraded sequential review.
 
 ## 6. Key Principles
 - **Modular Skills**: Logic is decoupled from Personas. Agents load `skills` to perform specific tasks.

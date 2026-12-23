@@ -16,6 +16,12 @@ This document explains the mechanism, rationale, and configuration of the Sessio
     a workflow's own stop rules still apply.
 6.  **Disagreement Check**: At boot, when `current_task.name` and `docs/TASK.md` both carry a task ID and the IDs differ, the announcement says `Session state and docs/TASK.md disagree` and names both IDs. The user's request decides which task continues; otherwise the agent asks the operator. When either carries no task ID, the announcement names the H1 of `docs/TASK.md` beside the restored task.
 7.  **Write**: `update_state.py` writes the state to a temporary file in `.agent/sessions`, and moves it onto `latest.yaml` with `os.replace`. It refuses a link at the three entries of the state (TASK 128, §6).
+8.  **VDD resumption**: `.agent/sessions/vdd-review.json` retains the reserved round,
+    fingerprint and result for each task. The single-task and chain workflows read it before
+    resuming, using [the checkpoint commands](../../.agent/skills/skill-session-state/SKILL.md#53-vdd-review-checkpoints).
+    An interrupted attempt still consumes a round. After a third attempt without approval,
+    the caller escalates. The operator can then reopen the task for another batch, and the entry
+    keeps the reason.
 
 ## 2. Adversarial Analysis (The "Why")
 

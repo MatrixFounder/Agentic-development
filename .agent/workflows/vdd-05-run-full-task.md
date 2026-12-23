@@ -23,7 +23,10 @@ contract:
 > [!IMPORTANT]
 > **VDD MODE ACTIVE**: Adversarial chain. **Auto-commit is forbidden.** Resumable via session-state.
 
-This workflow composes `/develop-all` (chain iteration) with `/vdd-develop` (Sarcasmotron adversarial loop). Load-bearing differences from `/develop-all`: per-task adversarial review, mandatory inter-task HITL gate, **no auto-commit ever**, hard escalation after 3 consecutive REJECTED iterations, and resumability from `.agent/sessions/latest.yaml`.
+This workflow composes `/develop-all` (chain iteration) with `/vdd-develop` (Sarcasmotron
+adversarial loop). It requires per-task adversarial review, an inter-task HITL gate, and
+operator-controlled commits. After three review attempts without approval it escalates.
+It resumes using both the session state and the per-task review checkpoint.
 
 > **Retro claim (Global Protocol):** run `python3 .agent/skills/run-feedback/scripts/run_feedback.py claim --run-id "vdd-05-run-full-task-<task-slug>"` (non-blocking; exit 6 = an outer workflow of this task owns this run's retro — fine, continue; an owner from another task is a stale claim — run-feedback §7 Retro step 1).
 
@@ -32,11 +35,18 @@ This workflow composes `/develop-all` (chain iteration) with `/vdd-develop` (Sar
    - Step A — Builder: implement per `System/Agents/08_developer_prompt.md` + `tdd-stub-first` (Stub → Logic). Strict adherence to the task file; no creative reinterpretation. **Plan status**: on the first round of a task, set it `in-progress` (`skill-planning-format` §2.2). An agent dispatched to a single task skips every plan-status and checklist edit of this workflow and reports instead (`skill-planning-format` §2.2 step 7).
    <!-- loop:builder-red-loop -->
    - Step B — Verification: run `python3 tests/run_tests.py` (the project test harness; or `pytest tests/` if available) and `validate_skill.py` where the task touches `.agent/skills/`. **Red tests force a Builder loop before Sarcasmotron** — never roast a broken build. **Bound: max 3 Builder rounds**; still red after the 3rd → STOP and escalate to the user with the failing test list. Do not proceed to Step C on a red suite, and do not silently drop the failures. On a green suite, tick the task's checklist items whose deliverables are in place (`skill-planning-format` §2.2 step 6).
-   - Step C — Sarcasmotron-roast: **delegate to `.agent/workflows/vdd-03-develop.md` Step 3** (DRY — do not inline the persona overlay here). Adopt the persona exactly as defined there, then return a verdict: REJECTED or APPROVED (incl. Objective Convergence).
+   - Step C — Sarcasmotron-roast: **delegate to `.agent/workflows/vdd-03-develop.md` Step 3**.
+     Use its runtime selection, fresh reviewer, evidence, round reservation and integrity gate.
+     Consume only the verdict persisted by that step, using the same canonical task ID as the
+     single-task workflow.
    - Step D — Refinement loop:
      <!-- loop:dev-delegate-loop -->
-     - REJECTED → untick the task's items it rejects (`skill-planning-format` §2.2 step 6), then return to Step A. **Max 3 iterations.**
-     - On the 3rd consecutive REJECTED → STOP. **Persist failure to session-state** via Step 4 with `--status "failed_sarcasmotron" --add_blocker "Task <name>: 3 REJECTED iterations"`, then escalate to user with a digest of findings (no silent retry — escalation is a feature).
+     - REJECTED → untick the task's affected items (`skill-planning-format` §2.2 step 6),
+       then return to Step A if a round remains. An interrupted attempt follows the same
+       path. **Max 3 persisted review attempts.**
+     - On the 3rd consecutive REJECTED or interrupted attempt → STOP. **Persist failure to session-state** via Step
+       4 with `--status "failed_sarcasmotron" --add_blocker "Task <name>: review bound exhausted"`,
+       then escalate to the user with a digest of findings.
      - APPROVED (incl. Objective Convergence) → merge task, **then call Step 4 (persist) → then Step 3 (HITL gate) → then loop to next task**. Order is load-bearing: persist BEFORE the HITL prompt so a runner crash during user wait does not lose merge state.
 3. **HITL gate (between tasks)**: After each merged task, emit a one-page digest:
    ```
@@ -78,12 +88,20 @@ This workflow composes `/develop-all` (chain iteration) with `/vdd-develop` (Sar
    here are reported in one line and never change this workflow's outcome.
 
 ## Resumability
-Re-invoking `/vdd-develop-all` after `pause` reads `.agent/sessions/latest.yaml` (see `.agent/skills/skill-session-state/SKILL.md` §2 Boot Protocol), identifies the first non-merged task in `docs/PLAN.md` by checking `completed_tasks`, and resumes from Step 2 (Step A) for that task.
+Re-invoking `/vdd-develop-all` reads `.agent/sessions/latest.yaml` (see
+`skill-session-state` §2) and identifies the first non-merged task by `completed_tasks`.
+Read the same task's review checkpoint before Step A. Resume a pending or completed
+review from Step C or D using [session-state §5.3](../skills/skill-session-state/SKILL.md#53-vdd-review-checkpoints).
+Return to Step A for a fresh task, for a reopened one, or when a spent attempt calls for rework
+and rounds remain. A task that the operator reopened after its merge comes before the first
+non-merged task.
+For a legacy in-flight review with no checkpoint, stop for recovery of the consumed rounds.
 
 **Behavioral smoke test**: invoke `/vdd-develop-all`, send `pause` after Task 1.1 merges, then re-invoke `/vdd-develop-all`. Chain must resume at Task 1.2 Step A — not restart from Task 1.1.
 
 ## Fallback (vendor-agnostic)
-Per `.agent/skills/skill-parallel-orchestration/SKILL.md` §4 (Layer A vs Layer B decision rule). On Claude Code, Step C's Sarcasmotron persona may be dispatched via the `Agent` tool (Layer A) for context isolation, or executed inline as role-switching (Stage Cycle). On Gemini CLI / Cursor, the workflow degrades to sequential role-switching with the same step structure — same artifacts, same gate semantics.
+Step C uses the single-task workflow's fresh-review dispatch and records the degraded
+sequential fallback when the active runtime cannot dispatch a separate reviewer.
 
 ## Example invocation
 ```text

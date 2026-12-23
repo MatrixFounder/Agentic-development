@@ -15,30 +15,31 @@ version: 3.12
 
 Before applying any protocol below, **use the `Read` tool to load the matching reference file now**. Do not proceed to §2 with only this SKILL.md in context — the reference supplies the concrete tool names and invocation syntax that the universal concepts below need to become executable.
 
-### 1.1 Detection
+### 1.1 Runtime selection
 
-Walk upward from the current working directory toward the filesystem root (or stop at a `.git` boundary if that's closer) and check for vendor markers:
+1. Use a confirmed `runtime` hint from the caller or bootstrap. In Codex, `runtime: codex`
+   selects `codex-cli.md` even if Claude or Cursor files are installed in the same checkout.
+2. Without a hint, identify the current tool surface. Codex exposes `spawn_agent` with
+   `fork_turns`, and Claude Code exposes `Agent` with `subagent_type`. Use the matching reference.
+3. If the tools leave the runtime unclear, inspect the worktree for these installation markers.
+   Select a reference only if the markers uniquely identify a vendor.
 
-| Runtime indicator (first match wins) | `Read` | Status |
+| Runtime | Fallback installation marker | Reference |
 |---|---|---|
-| `CLAUDE.md` + `.claude/agents/` present | [`references/claude-code.md`](references/claude-code.md) | Reference implementation (complete, smoke-tested) |
-| `.codex/agents/` directory present | [`references/codex-cli.md`](references/codex-cli.md) | **Scaffold** — primitives documented from primary docs (parallel ✅ confirmed); not yet e2e-validated |
-| `GEMINI.md` present, no `.claude/agents/` | [`references/gemini-cli.md`](references/gemini-cli.md) | **Scaffold** — subagent format documented; ⚠️ Layer-A (parallel) unconfirmed in primary docs |
-| `.cursor/` directory present | [`references/cursor.md`](references/cursor.md) | **Scaffold** — primitives documented from primary docs (parallel ✅ max-10); not yet e2e-validated |
-| `.antigravity/` directory present (provisional — ⚠️ ambiguous: Antigravity shares `AGENTS.md` w/ Codex + `~/.gemini/` w/ Gemini) | [`references/antigravity.md`](references/antigravity.md) | **Scaffold** — primitives documented (parallel ✅ async); dynamic-first (static custom-agent wrappers scaffolded); not e2e-validated |
-| None of the above, or vendor has no parallel-spawn primitive | [`references/sequential-fallback.md`](references/sequential-fallback.md) | Universal-by-design; unvalidated on non-Claude runtimes (see file for caveats) |
+| Claude Code | `CLAUDE.md` and `.claude/agents/` | [claude-code.md](references/claude-code.md) |
+| Codex | `.codex/agents/` | [codex-cli.md](references/codex-cli.md) |
+| Gemini CLI | `GEMINI.md` | [gemini-cli.md](references/gemini-cli.md) |
+| Cursor | `.cursor/` | [cursor.md](references/cursor.md) |
+| Antigravity | `.antigravity/` (provisional) | [antigravity.md](references/antigravity.md) |
 
-> **Scaffold status (Tasks 080–081, 2026-06-10):** the Codex / Cursor / Antigravity / Gemini references + critic wrappers were authored from vendor docs but **not yet validated on real runtimes** — each carries a ⚠️ banner and graduates to ✅ only after one operator-run `/vdd-multi --no-fix` on the actual CLI. Scaffold critic wrappers are **generated** from one manifest by [`scripts/generate_wrappers.py`](scripts/generate_wrappers.py) (item 6e) — edit the manifest for shared wording and the generator for vendor-specific wording, then regenerate; Claude Code stays the hand-maintained reference. `AGENTS.md` alone is **not** a Codex/Antigravity marker (cross-vendor) — Codex keys on `.codex/agents/`, Antigravity on a provisional `.antigravity/` (ambiguous); tie-break via §1.2. First-match-wins keeps Claude Code precedence in this (Claude) repo.
+### 1.2 Ambiguous or unavailable runtime
 
-If `cwd` is not the project root, walk up looking for the first marker; stop at `.git/` or filesystem root. If no marker found, the skill is being invoked outside a framework-managed project — emit a warning to the caller rather than silently falling back, then load `sequential-fallback.md`.
-
-### 1.2 Tie-break when multiple indicators match
-
-If a repo carries both `CLAUDE.md` and `GEMINI.md` (multi-vendor support), the agent cannot reliably introspect which CLI is hosting it. Use these concrete signals, in order:
-
-1. **Tool-list fingerprint**: if the agent has the `Agent` tool with a `subagent_type` parameter — load `claude-code.md`. With agent teams on, `SendMessage` is present too. If it has a Gemini-specific `run_shell_command` or Cursor's Composer primitives — load the matching reference. Tool availability is the most reliable signal.
-2. **Explicit caller hint**: if the orchestrator passed a `runtime:` parameter in the skill invocation, honor it.
-3. **Fallback**: if still ambiguous, emit a warning "ambiguous runtime; defaulting to sequential-fallback" and load `sequential-fallback.md`. Do not guess silently.
+If the remaining markers disagree or independent dispatch is unavailable, record the reason
+and load [sequential-fallback.md](references/sequential-fallback.md). Each adapter reference
+records its validation scope. The critic wrappers for non-Claude vendors are generated from
+[scripts/wrappers_manifest.json](scripts/wrappers_manifest.json) by
+[scripts/generate_wrappers.py](scripts/generate_wrappers.py). Edit the manifest for shared
+wording and the generator for vendor-specific wording, then regenerate.
 
 ---
 
@@ -144,25 +145,19 @@ While a round runs, the caller writes that output outside the work tree or to an
 the formula below hashes the content of every untracked file, so an untracked report moves the
 value.
 
-**The fingerprint is a property, not a command.** Any value that changes when an artifact under
-review changes. In a git repository:
+In a Git worktree, run the portable fingerprint tool:
 
-```sh
-{ git rev-parse HEAD; git status --porcelain; git diff HEAD --binary --no-ext-diff --no-textconv; git ls-files --others --exclude-standard -z | xargs -0 -r shasum -a 256; } | shasum -a 256 | cut -c1-12
+```text
+python3 .agent/tools/tree_fingerprint.py
 ```
 
-Run it at the top level of the work tree. It covers the commit, the porcelain listing, the tracked
-diff with binary content, and the content of every untracked file that is not ignored.
-`--no-ext-diff --no-textconv` keep a user's diff driver out of the value. It does not cover ignored
-files or the content of a nested repository, which the listing shows as one directory. Nor does it
-see these edits:
+The caller runs it at the top level of the work tree. It covers HEAD, porcelain status, the
+index, the tracked binary diff and the contents or stored link targets of non-ignored
+untracked files. The command works from PowerShell and Git Bash. On a Windows host without
+`python3`, use `python .agent/tools/tree_fingerprint.py`. A nonzero exit makes the fingerprint unavailable. The content of a nested repository, content inside a submodule,
+ignored files and untracked file modes are outside this measurement.
 
-- the target of an untracked symbolic link that points nowhere, or an untracked file it cannot read;
-- a mode change of an untracked file;
-- an edit to `.git/info/exclude` or a global excludes file, which moves a file out of coverage;
-- an edit inside a submodule after its first change.
-
-Outside a repository, any equivalent works — a hash over the file list and the file contents.
+Outside a repository, use an equivalent measurement of the declared artifact set.
 
 The line goes in the same block as `Tests:` and `Scan:`:
 
@@ -393,7 +388,7 @@ All universal concepts (§2–§6) — including merge rules and the evidence co
   empty, so its scaffolds carried nothing either). Also corrected: `security-auditor`'s "mock results if the environment
   restricts execution", which instructed fabrication of a security gate.
 - **v3.7 (2026-06-10)**: finished item 6 in-repo (Task 081). **Google Antigravity** 4th adapter (`agent.json`, dynamic-first + static custom-agent form, async parallel ✅, detection ambiguity documented). **6d**: `vdd-multi` "Fallback (Sequential)" → "**Vendor dispatch**" (resolve runtime → native adapter; sequential = documented last resort); "functionally equivalent" claim removed from `vdd-multi` + §7 (C-07). **6e**: Wave-5 **wrapper generator** (`scripts/generate_wrappers.py` + `wrappers_manifest.json` → 12 wrappers across 4 vendors, Claude excluded as donor; `--check` drift mode) + KNOWN_ISSUES drift-grep extended to all 5 wrapper dirs. Remaining for item 6: **operator e2e validation only**.
-- **v3.6 (2026-06-10)**: vendor adapter **scaffolds** for Codex CLI / Gemini CLI / Cursor (roadmap item 6, sub-tasks 6a–6c, in-repo portion). Three references (stub→full for Gemini/Cursor, NEW `codex-cli.md`) + 9 thin critic wrappers (3 vendors × logic/security/performance) at real runtime paths (`.gemini/agents/`, `.codex/agents/`, `.cursor/agents/`), all pointing at the same SOT skills + same convergence enum. Primitives **verified against primary docs** (geminicli.com, developers.openai.com/codex, cursor.com): Codex + Cursor confirm parallel Layer A (Cursor max-10; Codex consolidates); **Gemini's parallel multi-spawn is NOT documented** — the scaffold records that gap honestly rather than claiming it. §1.1 gains a Codex row (`.codex/agents/`). **Everything ships ⚠️ SCAFFOLD — not e2e-validated**; graduation to ✅ + sub-tasks 6d (sequential demotion) / 6e (drift-grep, Wave-5 generator) remain. The initial Codex mapping was corrected under VND-1. See §2.4 for current permissions.
+- **v3.6 (2026-06-10)**: vendor adapter **scaffolds** for Codex CLI / Gemini CLI / Cursor (roadmap item 6, sub-tasks 6a–6c, in-repo portion). Three references (stub→full for Gemini/Cursor, NEW `codex-cli.md`) + 9 thin critic wrappers (3 vendors × logic/security/performance) at real runtime paths (`.gemini/agents/`, `.codex/agents/`, `.cursor/agents/`), all pointing at the same SOT skills + same convergence enum. Primitives **verified against primary docs** (geminicli.com, developers.openai.com/codex, cursor.com): Codex + Cursor confirm parallel Layer A (Cursor max-10; Codex consolidates); **Gemini's parallel multi-spawn is NOT documented** — the scaffold records that gap honestly rather than claiming it. §1.1 gains a Codex row (`.codex/agents/`). **Everything ships ⚠️ SCAFFOLD — not e2e-validated**; graduation to ✅ + sub-tasks 6d (sequential demotion) / 6e (drift-grep, Wave-5 generator) remain. The initial Codex mapping was corrected later. See §2.4 for current permissions.
 - **v3.5 (2026-06-10)**: R3c tier-diverse escalation **demoted to tag-only** (mini-exp 078, `docs/reviews/tier-diverse-experiment-078.md`). The pilot's premise — cross-tier agreement is stronger evidence — was refuted: tier-diverse critics produced *more* same-location overlaps but a *smaller* fraction were real (precision 0.66 vs 0.73 same-tier). Merge rule 3 gradation middle row + third bullet now tag `tier-diverse` without `+1`. The `--models` config is **retained** (078 validated it as a recall/coverage tool: highest recall, 100% pooled). Cross-vendor row stays ⏳ (item 6) — 078 tested tiers, not true vendor independence. Only mechanism-difference (R3b) escalates now.
 - **v3.4 (2026-06-10)**: R3c tier-diverse escalation (audit-067 C-08, roadmap item 7 R3c — last open slice). Merge rule 3 gains the model-independence gradation table + a third bullet: same-mechanism agreement under a tier-diverse `--models` config (critics on different model tiers, env not flattening) earns +1 for CRITICAL/HIGH only, tag `tier-diverse`. `/vdd-multi` gains `--models=logic:<t>,security:<t>,performance:<t>` (Phase 0 parse + escalation-tier resolution, Phase 1 per-critic spawn) with a `CLAUDE_CODE_SUBAGENT_MODEL` flatten-guard that downgrades to R3a. Cross-vendor row stays ⏳ (item 6). Ships as **pilot** — empirical payoff under validation (ab-experiment-075 follow-up). v3.2→3.3 were doc-only (item 9 model-pin hygiene §, item 11 evidence-contract reference bumps).
 - **v3.1 (2026-06-10)**: severity-escalation redesign (audit-067 C-08, roadmap item 7 R3a/R3b/R3d). Same-model agreement no longer auto-escalates (+1 → `corroborated` tag, severity = max); escalation survives only for different-failure-mechanism overlap at the same location; sequential fallback explicitly never escalates. Rationale: persona-differentiated same-model ensembles share error priors (arXiv:2506.07962, arXiv:2601.12307). R3c (model-heterogeneity gradation) deferred — cross-vendor form blocked by vendor adapters (roadmap item 6).

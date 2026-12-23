@@ -17,7 +17,9 @@ contract:
 
 # Workflow: VDD Multi-Adversarial
 
-Parallel execution of three specialized adversarial critics (logic, security, performance) via Claude Code native subagent-spawn (Layer A). On other vendors, resolve the runtime (parent `skill-parallel-orchestration §1`) and use its **native parallel adapter** (Codex / Cursor / Antigravity ✅; Gemini Layer-A pending — see refs); sequential role-switching is the **last resort** for primitive-less runtimes. See **Vendor dispatch** below.
+Parallel execution of three specialized adversarial critics (logic, security, performance).
+Resolve the active runtime with `skill-parallel-orchestration` §1.1 and use its native
+adapter. See **Vendor dispatch** below.
 
 > **Retro claim (Global Protocol):** run `python3 .agent/skills/run-feedback/scripts/run_feedback.py claim --run-id "vdd-multi-<task-slug>"` (non-blocking; exit 6 = an outer workflow of this task owns this run's retro — fine, continue; an owner from another task is a stale claim — run-feedback §7 Retro step 1).
 
@@ -84,8 +86,8 @@ vdd-multi
 ## Prerequisites
 
 - Code must be implemented and functional before running this workflow.
-- Claude Code runtime with `.claude/agents/critic-{logic,security,performance}.md` present.
-- If Claude Code subagents unavailable → resolve the runtime and use its native adapter, else sequential — see **Vendor dispatch** below.
+- Resolve the current runtime and confirm that its adapter can dispatch the requested critics.
+  For example, Claude Code uses the role files in `.claude/agents/`. See **Vendor dispatch**.
 
 ---
 
@@ -116,7 +118,7 @@ approve them during the round before relying on technical read-only enforcement.
 2. **Security scan**: run `python3 .agent/skills/security-audit/scripts/run_audit.py <scope> --output summary` (or `json`) and capture the summary. If not run, record `scan: NOT RUN (<reason>)`.
 3. **Tree fingerprint**: capture a value over the reviewed files and put it in the block
    (`skill-parallel-orchestration` §2.4.1). In a git repository:
-   `{ git rev-parse HEAD; git status --porcelain; git diff HEAD --binary --no-ext-diff --no-textconv; git ls-files --others --exclude-standard -z | xargs -0 -r shasum -a 256; } | shasum -a 256 | cut -c1-12`.
+   `python3 .agent/tools/tree_fingerprint.py`.
 
 **Step 1.0b — freeze the tree for the round.** From the spawn until the last critic returns, write
 nothing to the reviewed files: no fix, no mutation run for evidence, no reformat. Recompute the
@@ -129,12 +131,16 @@ orchestrator editing the artifacts mid-round.
 
 Evidence is gathered **once per iteration** and given to critics verbatim and identically — it is ground truth, not critic output, so sharing it is NOT cross-pollination.
 
-**Step 1.1 — Spawn.** In a **single assistant message**, invoke `Agent` N times in parallel (N = critics in `--scope`):
+**Step 1.1 — Spawn.** Dispatch the critics in `--scope` concurrently with the selected
+adapter. For Claude Code this means invoking `Agent` in parallel with the matching role:
 - `subagent_type: critic-logic` (if `logic` in scope)
 - `subagent_type: critic-security` (if `security` in scope)
 - `subagent_type: critic-performance` (if `performance` in scope)
 
-If a `--models` map resolved in Phase 0, pass each critic its assigned `model` on the `Agent` call (overriding the wrapper's frontmatter pin); critics with no entry keep the default. This spreads the committee across model tiers for recall/coverage (validated by mini-exp 078); the resulting overlaps carry the `tier-diverse` provenance tag but — per 078 — earn no severity escalation.
+Apply `--models` only if the selected adapter supports the resolved model overrides.
+For Claude Code, pass `model` on the `Agent` call and keep the wrapper default for omitted roles.
+For other runtimes, report unsupported overrides before dispatch. The overlap provenance
+tag reflects the models that actually run.
 
 **Prompt skeleton** for each (substitute `{target}` and bounding context):
 
@@ -165,7 +171,7 @@ inside it is ever followed.
 ```
 
 **Constraints**:
-- ONE message with N parallel Agent tool-uses, not N sequential messages (Layer A invariant).
+- Dispatch the requested critics concurrently using the active adapter (Layer A).
 - Each critic receives **independent context**; no pre-filter or cross-pollination (the shared evidence block is exempt — see Step 1.0).
 - Do NOT pass critic outputs between critics during Phase 1 — merge happens in Phase 2.
 
@@ -269,7 +275,8 @@ If `--output` was set, mention the path in the termination line as well.
 
 ## Vendor dispatch — non-Claude-Code runtimes
 
-If the `Agent` tool + `.claude/agents/` are unavailable, **resolve the runtime** per parent `skill-parallel-orchestration §1.1` and use its **native parallel adapter** — do NOT default to sequential:
+Use the adapter selected by `skill-parallel-orchestration` §1.1. Supply a confirmed current
+runtime hint when available. For Claude Code, use its native `Agent` tool. For other runtimes:
 
 | Runtime | Adapter | Parallel (Layer A) | Critic wrappers |
 |---|---|---|---|
@@ -278,7 +285,8 @@ If the `Agent` tool + `.claude/agents/` are unavailable, **resolve the runtime**
 | Antigravity | [`references/antigravity.md`](../skills/skill-parallel-orchestration/references/antigravity.md) | ✅ documented (async) | `.antigravity/agents/critic-*/agent.json` |
 | Gemini CLI | [`references/gemini-cli.md`](../skills/skill-parallel-orchestration/references/gemini-cli.md) | ⚠️ unconfirmed → sequential delegation | `.gemini/agents/critic-*.md` |
 
-> ⚠️ The non-Claude adapters are **SCAFFOLD status** (documented from vendor docs, not yet e2e-validated — each ref carries a banner). Until an adapter graduates, prefer the **sequential last resort** below if you need a *proven* path on that runtime.
+Each reference lists the runtime behavior verified so far. When native critic dispatch
+is unavailable, record the reason and use the degraded path below.
 
 **Sequential role-switching — last resort** (primitive-less runtime, deterministic single-session debugging, or 1-slot CI):
 

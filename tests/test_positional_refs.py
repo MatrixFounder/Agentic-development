@@ -8,10 +8,13 @@ import contextlib
 import importlib.util
 import io
 import json
+import ntpath
 import os
 import subprocess
 import sys
 import tempfile
+import types
+import unicodedata
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -32,7 +35,8 @@ def _git(root, *args):
         ["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "-C", str(root), *args],
         check=True,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
     )
 
 
@@ -430,7 +434,7 @@ class TestExitCodes(unittest.TestCase):
         # An ordinal finding used to be reported "across 0 reference(s)".
         (self.root / ".agent/skills/demo").mkdir(parents=True)
         (self.root / ".agent/skills/demo/SKILL.md").write_text("# D\n## 1. One\n")
-        (self.root / "note.md").write_text("`demo` §9\n")
+        (self.root / "note.md").write_text("`demo` §9\n", encoding="utf-8")
         report = cpr.run(self.root, "HEAD", None)
         self.assertEqual((report.ref_count, report.ordinal_count), (0, 1))
         self.assertEqual(report.total_refs, 1)
@@ -666,14 +670,14 @@ class TestScopeHonestyInOutput(unittest.TestCase):
     def test_a_document_of_only_bare_ordinals_still_reports_its_scope(self):
         # Reporting a clean OK with no mention of the ordinals it ignored is the exact
         # overclaim the scope note exists to prevent.
-        (self.root / "d.md").write_text("see §4.2 and TASK §4 for the rule\n")
+        (self.root / "d.md").write_text("see §4.2 and TASK §4 for the rule\n", encoding="utf-8")
         report = cpr.run(self.root, "HEAD", None)
         self.assertEqual(report.ordinal_count, 0)
         self.assertEqual(report.ordinal_out_of_scope, 2)
         self.assertIn("2 NOT examined", cpr.format_text(report))
 
     def test_external_specification_ordinals_count_as_not_examined(self):
-        (self.root / "d.md").write_text("CommonMark §4.5 defines this\n")
+        (self.root / "d.md").write_text("CommonMark §4.5 defines this\n", encoding="utf-8")
         report = cpr.run(self.root, "HEAD", None)
         self.assertEqual(report.ordinal_out_of_scope, 1)
 
@@ -718,7 +722,7 @@ class ReferentRepo(unittest.TestCase):
 
     def _doc(self, text, name="docs/note.md"):
         path = self.root / name
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
         return path
 
     def _report(self, **kw):
@@ -902,47 +906,47 @@ class TestFixMode(ReferentRepo):
     def test_fix_rewrites_the_number(self):
         doc = self._moved()
         self._report(fix=True)
-        self.assertIn("`src/app.py:5`", doc.read_text())
+        self.assertIn("`src/app.py:5`", doc.read_text(encoding="utf-8"))
 
     def test_fix_leaves_the_referent_byte_identical(self):
         doc = self._moved()
         self._report(fix=True)
-        self.assertIn("`return handle(x)`", doc.read_text())
+        self.assertIn("`return handle(x)`", doc.read_text(encoding="utf-8"))
 
     def test_fix_changes_nothing_else_in_the_document(self):
         """A rewrite that also normalises line endings, strips trailing whitespace or drops
         a final newline would pass every other case here while silently editing the corpus
         it was pointed at."""
         doc = self._moved()
-        before = doc.read_text()
+        before = doc.read_text(encoding="utf-8")
         self._report(fix=True)
-        after = doc.read_text()
+        after = doc.read_text(encoding="utf-8")
         self.assertEqual(before.replace("app.py:3", "app.py:5"), after)
 
     def test_without_fix_nothing_is_written(self):
         doc = self._moved()
-        before = doc.read_text()
+        before = doc.read_text(encoding="utf-8")
         self._report()
-        self.assertEqual(before, doc.read_text())
+        self.assertEqual(before, doc.read_text(encoding="utf-8"))
 
     def test_fix_does_not_touch_referent_absent(self):
         self.src.write_text("alpha\nbeta\n    return handle(x, ctx)\ndelta\n")
         doc = self._doc("see `src/app.py:3` `return handle(x)`\n")
-        before = doc.read_text()
+        before = doc.read_text(encoding="utf-8")
         self._report(fix=True)
-        self.assertEqual(before, doc.read_text())
+        self.assertEqual(before, doc.read_text(encoding="utf-8"))
 
     def test_fix_does_not_touch_referent_ambiguous(self):
         self.src.write_text("    return handle(x)\nbeta\n    return handle(x)\n")
         doc = self._doc("see `src/app.py:2` `return handle(x)`\n")
-        before = doc.read_text()
+        before = doc.read_text(encoding="utf-8")
         self._report(fix=True)
-        self.assertEqual(before, doc.read_text())
+        self.assertEqual(before, doc.read_text(encoding="utf-8"))
 
     def test_docstring_no_longer_claims_the_tool_never_writes(self):
         """A4: the module asserted 'the tool never writes to the repository' as a design
         constraint. --fix breaks it, so the sentence moves with the behaviour."""
-        text = SCRIPT.read_text()
+        text = SCRIPT.read_text(encoding="utf-8")
         self.assertNotIn("The tool never writes to the repository.", text)
         self.assertIn("never writes a referent", text)
 
@@ -962,6 +966,35 @@ class TestTargetsChangedScope(ReferentRepo):
         self.assertEqual(targeted.doc_count, 1)
         self.assertEqual(self._kinds(targeted), ["REFERENT_MOVED"])
 
+    def test_a_relative_link_selects_the_citing_document(self):
+        doc = self._doc("[h](../src/app.py#L3) `return handle(x)`\n")
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-q", "-m", "doc")
+        self.src.write_text("inserted\nalpha\nbeta\n    return handle(x)\ndelta\n")
+        report = cpr.run(self.root, "HEAD", None, targets_changed=True, fix=True)
+        self.assertEqual(report.fixed_count, 1)
+        self.assertIn("../src/app.py#L4", doc.read_text(encoding="utf-8"))
+
+    def test_a_link_broken_as_a_link_still_selects_the_document(self):
+        """A repo-relative link in a nested document is an error, and the selection must not hide it."""
+        self._doc("[a](src/app.py#L2)\n")
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-q", "-m", "doc")
+        self.src.write_text("alpha\nbeta 2\n")
+        report = cpr.run(self.root, "HEAD", None, targets_changed=True)
+        self.assertEqual(self._kinds(report), ["UNRESOLVABLE"])
+
+    def test_a_link_ambiguous_as_a_link_still_selects_the_document(self):
+        for name in ("a/docs/notes.py", "b/docs/notes.py", "notes.py"):
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text("alpha\n")
+        self._doc("[a](notes.py#L1)\n")
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-q", "-m", "doc")
+        (self.root / "notes.py").write_text("beta\n")
+        report = cpr.run(self.root, "HEAD", None, targets_changed=True)
+        self.assertEqual(self._kinds(report), ["AMBIGUOUS"])
+
     def test_fix_excludes_ignored_docs_and_nested_worktrees(self):
         reference = "see `app.py:3` `return handle(x)`\n"
         live = self._doc(reference)
@@ -980,7 +1013,7 @@ class TestTargetsChangedScope(ReferentRepo):
         # EXPECTED_FAIL_REASON: target selection walks ignored directories before repair.
         targeted = cpr.run(self.root, "HEAD", None, targets_changed=True, fix=True)
         self.assertEqual(targeted.fixed_count, 1)
-        self.assertIn("app.py:4", live.read_text())
+        self.assertIn("app.py:4", live.read_text(encoding="utf-8"))
         self.assertEqual({doc: doc.read_bytes() for doc in protected}, protected)
 
         # A read-only scan may inspect an explicitly requested archive.
@@ -1008,7 +1041,7 @@ class TestTargetsChangedScope(ReferentRepo):
                 with unittest.mock.patch.object(cpr.subprocess, "run", run_on_host):
                     report = cpr.run(self.root, "HEAD", None, targets_changed=True, fix=True)
                 self.assertEqual(report.fixed_count, 1)
-                self.assertIn("src/app.py:4", doc.read_text())
+                self.assertIn("src/app.py:4", doc.read_text(encoding="utf-8"))
 
     @unittest.skipUnless(sys.platform == "linux", "needs a file system that stores raw bytes")
     def test_a_document_name_outside_utf8_does_not_stop_the_scan(self):
@@ -1032,6 +1065,233 @@ class TestTargetsChangedScope(ReferentRepo):
         self.assertIn("--fix left 1 document(s) unchanged", cpr.format_text(report))
         read_only = cpr.run(self.root, "HEAD", ["tmp"])
         self.assertNotIn("--fix left", cpr.format_text(read_only))
+
+
+@contextlib.contextmanager
+def windows_paths():
+    """Give the script the path rules of Windows; on a Windows host this changes nothing.
+
+    Windows opens a path in either slash form. The wrapper of `safe_join` gives a POSIX host the
+    same, so that a target with backslashes is found here as it is there.
+    """
+    rules = types.SimpleNamespace(**{name: getattr(os, name) for name in dir(os)})
+    rules.path, rules.sep = ntpath, "\\"
+    join = cpr.safe_join
+
+    def join_either_form(root, rel):
+        joined = join(root, rel)
+        return joined and Path(str(joined).replace("\\", "/"))
+
+    with unittest.mock.patch.object(cpr, "os", rules), \
+            unittest.mock.patch.object(cpr, "safe_join", join_either_form):
+        yield
+
+
+class TestWindowsPathRules(ReferentRepo):
+    """TASK 147 F1, F2 — git prints forward slashes, and `ntpath` returns backslashes."""
+
+    def test_a_changed_target_is_a_drift_suspect(self):
+        self._doc("bare `src/app.py:2`\n")
+        self.src.write_text("alpha\nbeta 2\n")
+        with windows_paths():
+            report = self._report()
+        self.assertEqual(self._kinds(report), ["DRIFT_SUSPECT"])
+        self.assertEqual(report.findings[0].target, "src/app.py")
+
+    def test_a_relative_link_resolves(self):
+        self._doc("[h](../src/app.py#L900)\n")
+        with windows_paths():
+            report = self._report()
+        self.assertEqual(self._kinds(report), ["OUT_OF_RANGE"])
+        self.assertEqual(report.findings[0].target, "src/app.py")
+
+    def test_a_shorthand_with_backslashes_resolves(self):
+        (self.root / "src/deep").mkdir()
+        (self.root / "src/deep/tool.py").write_text("alpha\n")
+        _git(self.root, "add", "-A")
+        self._doc("see `deep\\tool.py:9`\n")
+        with windows_paths():
+            self.assertEqual(self._kinds(self._report()), ["OUT_OF_RANGE"])
+
+    def test_an_ordinal_target_has_forward_slashes(self):
+        self._doc("# A\n## 1. One\n", name="docs/adr.md")
+        with windows_paths():
+            self.assertEqual(cpr.resolve_ordinal_target(self.root, "docs/adr.md"), "docs/adr.md")
+
+    def test_a_rooted_path_is_refused(self):
+        # From Python 3.13 on, ntpath.isabs() is false for a path with a root and no drive, and
+        # Path("C:/repo") / "/etc/x.py" is C:/etc/x.py.
+        for path in ("/etc/passwd.py", "\\etc\\passwd.py", "//host/share/x.py", "C:/x.py", "..\\x.py",
+                     "a/../C:x.py"):
+            with self.subTest(path=path), windows_paths():
+                self.assertIsNone(cpr.safe_join(self.root, path))
+
+    def test_collected_documents_have_forward_slashes(self):
+        """Native check: `ntpath` rules do not reach `pathlib`, so it can fail on Windows only."""
+        self._doc("a\n")
+        self.assertEqual(cpr.collect_docs(self.root, set(), ["docs"]), ["docs/note.md"])
+        self.assertEqual(cpr.collect_docs(self.root, set(), ["docs/note.md"]), ["docs/note.md"])
+
+
+class TestNonAsciiNames(ReferentRepo):
+    """TASK 147 F4, F6 — a document counts whatever letters its name holds."""
+
+    def test_default_scope_reads_an_edited_document(self):
+        doc = self._doc("a\n", name="docs/заметка.md")
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-q", "-m", "doc")
+        doc.write_text("see `src/app.py:900`\n", encoding="utf-8")
+        report = cpr.run(self.root, "HEAD", None)
+        self.assertEqual(report.doc_count, 1)
+        self.assertEqual(self._kinds(report), ["OUT_OF_RANGE"])
+
+    def test_a_changed_source_selects_its_citing_document(self):
+        source = self.root / "src/модуль.py"
+        source.write_text("alpha\nbeta\n", encoding="utf-8")
+        self._doc("bare `src/модуль.py:2`\n")
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-q", "-m", "doc")
+        source.write_text("alpha\nbeta 2\n", encoding="utf-8")
+        report = cpr.run(self.root, "HEAD", None, targets_changed=True)
+        self.assertEqual(self._kinds(report), ["DRIFT_SUSPECT"])
+
+    @unittest.skipUnless(sys.platform == "darwin", "one file has two names on macOS only")
+    def test_a_source_and_its_citation_may_differ_in_unicode_form(self):
+        """Git reports the form on disk when core.precomposeunicode is false, and NFC otherwise."""
+        for precompose in ("true", "false"):
+            _git(self.root, "config", "core.precomposeunicode", precompose)
+            for on_disk in ("NFC", "NFD"):
+                for cited in ("NFC", "NFD"):
+                    for path in ("src/мой.py", "мой.py"):
+                        with self.subTest(precompose=precompose, on_disk=on_disk, cited=cited, path=path):
+                            source = self.root / unicodedata.normalize(on_disk, "src/мой.py")
+                            source.write_text("alpha\nbeta\n")
+                            doc = self._doc(unicodedata.normalize(cited, f"bare `{path}:2`\n"))
+                            _git(self.root, "add", "-A")
+                            _git(self.root, "commit", "-q", "-m", "both")
+                            source.write_text("alpha\nbeta 2\n")
+                            report = cpr.run(self.root, "HEAD", None, targets_changed=True)
+                            self.assertEqual(self._kinds(report), ["DRIFT_SUSPECT"])
+                            source.unlink()
+                            doc.unlink()
+                            _git(self.root, "add", "-A")
+                            _git(self.root, "commit", "-q", "-m", "clean")
+
+    def test_a_name_with_a_unicode_line_separator_is_one_name(self):
+        self._doc("see `src/app.py:900`\n", name="docs/a\u2028b.md")
+        self.assertEqual(self._kinds(cpr.run(self.root, "HEAD", None)), ["OUT_OF_RANGE"])
+
+    def test_fix_repairs_a_document_named_in_either_unicode_form(self):
+        # macOS keeps the form a name was created with, and git reports NFC there.
+        for form in ("NFC", "NFD"):
+            with self.subTest(form=form):
+                name = unicodedata.normalize(form, "docs/мой.md")
+                doc = self._doc("see `src/app.py:2` `return handle(x)`\n", name=name)
+                report = self._report(fix=True)
+                self.assertEqual(report.fixed_count, 1)
+                self.assertIn("src/app.py:3", doc.read_text(encoding="utf-8"))
+                doc.unlink()
+
+
+class TestFixKeepsEveryOtherByte(ReferentRepo):
+    """TASK 147 F7, F8 — the repair writes digits, and nothing else in the document moves."""
+
+    def _repaired(self, before):
+        doc = self.root / "docs/note.md"
+        doc.write_bytes(before)
+        report = self._report(fix=True)
+        self.assertEqual(report.fixed_count, 1)
+        self.assertEqual(doc.read_bytes(), before.replace(b"app.py:2", b"app.py:3"))
+
+    def test_line_ends_stay(self):
+        line = b"see `src/app.py:2` `return handle(x)`"
+        for name, before in {
+            "LF": b"one\n" + line + b"\nthree\n",
+            "CR LF": b"one\r\n" + line + b"\r\nthree\r\n",
+            "mixed": b"one\r\n" + line + b"\nthree\r\n",
+            "no final line end": b"one\r\n" + line,
+        }.items():
+            with self.subTest(line_ends=name):
+                self._repaired(before)
+
+    def test_only_the_number_of_the_reference_moves(self):
+        """The span holds the label of a link and the whole path, and either may hold a number."""
+        cases = {
+            "number in the label": ("[src/app.py#L2](../src/app.py#L2) `return handle(x)`\n",
+                                    "[src/app.py#L2](../src/app.py#L3) `return handle(x)`\n"),
+            "link range without L": ("[h](../src/app.py#L1-2) `return handle(x)`\n",
+                                     "[h](../src/app.py#L3-4) `return handle(x)`\n"),
+            "link range with L": ("[h](../src/app.py#L1-L2) `return handle(x)`\n",
+                                  "[h](../src/app.py#L3-L4) `return handle(x)`\n"),
+            "code range": ("see `src/app.py:1-2` `return handle(x)`\n",
+                           "see `src/app.py:3-4` `return handle(x)`\n"),
+        }
+        if os.name != "nt":  # Windows forbids a colon in a file name.
+            (self.root / "src/v:2").mkdir()
+            (self.root / "src/v:2/app.py").write_text(self.src.read_text(encoding="utf-8"))
+            cases["number in the path"] = ("see `src/v:2/app.py:2` `return handle(x)`\n",
+                                           "see `src/v:2/app.py:3` `return handle(x)`\n")
+        for name, (before, after) in cases.items():
+            with self.subTest(case=name):
+                doc = self._doc(before)
+                self.assertEqual(self._report(fix=True).fixed_count, 1)
+                self.assertEqual(doc.read_text(encoding="utf-8"), after)
+
+    def test_a_number_that_grows_moves_no_other_reference_on_the_line(self):
+        filler = "".join(f"line {i}\n" for i in range(1, 10))
+        self.src.write_text(filler + "first()\nsecond()\n")
+        doc = self._doc("a `src/app.py:9` `first()` and `src/app.py:10` `second()`\n")
+        self.assertEqual(self._report(fix=True).fixed_count, 2)
+        self.assertEqual(doc.read_text(encoding="utf-8"),
+                         "a `src/app.py:10` `first()` and `src/app.py:11` `second()`\n")
+
+    def test_a_document_that_is_not_utf8_is_left_and_named(self):
+        doc = self.root / "docs/note.md"
+        before = b"caf\xe9\nsee `src/app.py:2` `return handle(x)`\n"
+        doc.write_bytes(before)
+        report = self._report(fix=True)
+        self.assertEqual(report.fixed_count, 0)
+        self.assertEqual(doc.read_bytes(), before)
+        self.assertIn("1 document(s) unchanged: not valid UTF-8", cpr.format_text(report))
+
+    def test_a_line_break_that_is_not_a_line_feed_shifts_nothing(self):
+        # str.splitlines() also breaks at a form feed, U+0085 and U+2028.
+        for name, mark in {"form feed": b"\x0c", "U+2028": "\u2028".encode()}.items():
+            with self.subTest(mark=name):
+                self._repaired(b"one" + mark + b"two\nsee `src/app.py:2` `return handle(x)`\nend\n")
+
+
+class TestWindowsJobsRunThisFile(unittest.TestCase):
+    """TASK 147 R8 — a defect of Windows paths shows in CI only where Windows runs the tests."""
+
+    def test_both_windows_jobs_run_it(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("PyYAML does not import: this test reads the workflow as YAML")
+        workflow = PROJECT_ROOT / ".github/workflows/framework-gates.yml"
+        jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+        for key in ("session-state-windows-floor", "session-state-windows-main"):
+            with self.subTest(job=key):
+                self.assertNotIn("if", jobs[key])
+                steps = [step for step in jobs[key]["steps"]
+                         if "tests/test_positional_refs.py" in step.get("run", "").split()]
+                self.assertEqual(len(steps), 1)
+                self.assertEqual(steps[0]["run"].split()[:3], ["python", "-m", "pytest"])
+                self.assertFalse({"if", "continue-on-error"} & steps[0].keys())
+
+
+class TestVerdictsThatStay(ReferentRepo):
+    """TASK 147 — verdicts that the shared resolver must not change."""
+
+    def test_a_dotted_path_is_not_a_shorthand(self):
+        self._doc("see `./app.py:2`\n")
+        self.assertEqual(self._kinds(self._report()), ["UNRESOLVABLE"])
+
+    @unittest.skipIf(os.name == "nt", "a drive is absolute on Windows")
+    def test_a_link_with_a_drive_is_unresolvable(self):
+        self._doc("[a](C:/x.py#L3)\n")
+        self.assertEqual(self._kinds(self._report()), ["UNRESOLVABLE"])
 
 
 class TestAllAcceptsFiles(ReferentRepo):

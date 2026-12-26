@@ -99,6 +99,9 @@ The workflows are organized into three categories:
 | **Light Start** | Light Mode Analysis Phase only (creates TASK with `[LIGHT]` tag). | `run light-01-start-feature` |
 | **Light Develop** | Light Mode Dev → Review loop (skips Plan). | `run light-02-develop-task` |
 
+The Security Audit CLI lists missing launchers and available fallbacks before scanning.
+Readiness output goes to stderr. The audit verdict records what ran.
+
 ---
 
 ## 4. Product Workflows

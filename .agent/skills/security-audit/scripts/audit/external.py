@@ -7,7 +7,9 @@ from pathlib import Path
 from typing import List, Optional
 import sys
 
-from .helpers import LockfileCopyError, find_npm_lockfiles, npm_audit_dir, printable, run_tool
+from .helpers import (
+    LockfileCopyError, find_npm_lockfiles, npm_audit_dir, printable, run_tool, tool_launcher,
+)
 
 
 #: The `package.json` fields the yarn copy keeps (TASK 112 R5.1). `packageManager` and
@@ -38,6 +40,75 @@ NPM_AUDIT_LEVEL = {"critical": "critical", "high": "high", "medium": "moderate"}
 GITLEAKS_TREE = ["gitleaks", "detect", "--no-banner", "--redact", "--no-git", "-s", "."]
 #: The history secret scan: git mode reads the committed history (TASK 118 R4.2).
 GITLEAKS_HISTORY = ["gitleaks", "detect", "--no-banner", "--redact", "-s", "."]
+
+COMMON_CHECKS = (
+    ("sast", ["semgrep", "--config", "auto", "--error", "--quiet", "--timeout", "60", "."], None),
+    # TruffleHog needs --fail to exit non-zero for a finding (R2.10).
+    ("secrets-tree", GITLEAKS_TREE, ["trufflehog", "filesystem", "--no-update", "--fail", "."]),
+)
+TYPE_CHECKS = {
+    "solidity": (("solidity", ["slither", "."], None),),
+    "python": (("python-sast", ["bandit", "-r", ".", "-q"], None),
+               # pip-audit replaces safety, whose database went commercial in 2024.
+               ("python-deps", ["pip-audit"], None)),
+    "rust": (("rust-deps", ["cargo", "audit"], None),
+             ("rust-lint", ["cargo", "clippy"], None)),
+    "go": (("go-deps", ["govulncheck", "./..."], None),
+           ("go-sast", ["gosec", "./..."], None)),
+    # trivy exits 0 on a finding unless `--exit-code` is given (R2.10).
+    "iac": (("iac", ["checkov", "-d", "."], None),
+            ("iac-misconfig", ["trivy", "fs", "--scanners", "misconfig", "--exit-code", "1", "."], None)),
+    # SAFETY: never pass --dangerously-skip-permissions-style flags here, such as
+    # --dangerously-run-mcp-servers: an audit must not start untrusted MCP servers, and starting
+    # them needs the operator's consent. `mcp-scan` is the legacy Invariant CLI.
+    "mcp": (("mcp", ["snyk-agent-scan", "."], ["mcp-scan"]),),
+}
+BEFORE_LOCKFILES = ("solidity", "python")
+AFTER_LOCKFILES = ("rust", "go", "iac", "mcp")
+GIT_ENTRY_KINDS = ("dir", "file", "bare")
+
+
+def _type_checks(types, order):
+    for kind in order:
+        if kind in types:
+            yield from TYPE_CHECKS[kind]
+
+
+def _yarn_lock(root, types):
+    lockfile = Path(root) / "yarn.lock"
+    if "javascript" in types and (lockfile.exists() or lockfile.is_symlink()):
+        return lockfile
+    return None
+
+
+def report_tool_readiness(project_path: str, scan_type: str, types: List[str]) -> None:
+    """Report selected launchers on stderr before running any checks."""
+    checks = []
+    if scan_type in ("all", "external"):
+        checks.extend(COMMON_CHECKS)
+        if find_git_entry(project_path) in GIT_ENTRY_KINDS:
+            checks.append(("secrets-history", GITLEAKS_HISTORY, None))
+        checks.extend(_type_checks(types, BEFORE_LOCKFILES + AFTER_LOCKFILES))
+        if _yarn_lock(project_path, types) is not None:
+            checks.append(("yarn-audit", ["yarn"], None))
+    if scan_type in ("all", "deps", "external") and find_npm_lockfiles(project_path):
+        checks.append(("npm-audit", ["npm"], None))
+    if not checks:
+        return
+
+    print("[*] Audit prerequisites (tool availability):", file=sys.stderr)
+    launchers = {}
+    for slot, primary, fallback in checks:
+        names = [primary[0], fallback[0]] if fallback else [primary[0]]
+        for name in names:
+            if name not in launchers:
+                launchers[name] = tool_launcher(name)
+        available = next((name for name in names if launchers[name]), None)
+        status = f"available via {printable(Path(launchers[available]).name)}" if available else "missing"
+        choices = " or ".join(names)
+        if primary[0] == "cargo":
+            choices += f"; the {primary[1]} subcommand is not checked"
+        print(f"  {slot}: {status} ({choices})", file=sys.stderr)
 
 
 def _bare_repository(directory: str) -> Optional[str]:
@@ -144,23 +215,18 @@ def run_external_tools(project_path: str, types: List[str], fail_on=None) -> Lis
         records.append(record)
         return record
 
-    def run_with_fallback(slot, first, fallback):
-        if run(slot, first)["status"] in ("not_installed", "timed_out"):
+    def run_check(slot, first, fallback):
+        if run(slot, first)["status"] in ("not_installed", "timed_out") and fallback:
             run(slot, fallback)
 
     # --- Cross-cutting scanners (run for any project, also with no detected type) ---
 
-    # semgrep — de-facto SAST standard (2024+); auto-config picks rules by language.
-    run("sast", ["semgrep", "--config", "auto", "--error", "--quiet", "--timeout", "60", "."])
-
-    # Secret scanners — stronger than regex-only. The working tree first, then the history.
-    # trufflehog exits 0 on a finding unless `--fail` is given (R2.10).
-    run_with_fallback("secrets-tree", GITLEAKS_TREE,
-                      ["trufflehog", "filesystem", "--no-update", "--fail", "."])
+    for check in COMMON_CHECKS:
+        run_check(*check)
     # The history slot has no fallback: `trufflehog git` ran the scanned repository's
     # `core.fsmonitor` command (CVE-2025-41390), so only gitleaks reads the history (R4.3).
     entry = find_git_entry(cwd)
-    if entry in ("dir", "file", "bare"):
+    if entry in GIT_ENTRY_KINDS:
         run("secrets-history", GITLEAKS_HISTORY)
     elif entry == "unreadable":
         records.append(_declined("secrets-history", GITLEAKS_HISTORY, ".", "not_run",
@@ -180,13 +246,8 @@ def run_external_tools(project_path: str, types: List[str], fail_on=None) -> Lis
 
     # --- Language/stack-specific scanners ---
 
-    if "solidity" in types:
-        run("solidity", ["slither", "."])
-
-    if "python" in types:
-        run("python-sast", ["bandit", "-r", ".", "-q"])
-        # pip-audit replaces safety (Safety DB went commercial in 2024)
-        run("python-deps", ["pip-audit"])
+    for check in _type_checks(types, BEFORE_LOCKFILES):
+        run_check(*check)
 
     # npm audit in each lockfile directory, whatever the detected types (TASK 111 R5.4); a project
     # without an npm lockfile runs none, since npm stops with ENOLOCK there (R5.5). Under
@@ -214,8 +275,8 @@ def run_external_tools(project_path: str, types: List[str], fail_on=None) -> Lis
     # executes. It runs in a copy of the lockfile and its `package.json`, as npm does, and the copy
     # keeps the dependency fields only: a corepack `yarn` shim would fetch and run the version that
     # `packageManager` or `devEngines` names (TASK 112 R5.1).
-    yarn_lock = Path(cwd) / "yarn.lock"
-    if "javascript" in types and (yarn_lock.exists() or yarn_lock.is_symlink()):
+    yarn_lock = _yarn_lock(cwd, types)
+    if yarn_lock is not None:
         yarn = ["yarn", "audit"]
         if yarn_lock.is_symlink() or not yarn_lock.is_file():
             reason = "yarn.lock is a link or not a regular file"
@@ -235,25 +296,7 @@ def run_external_tools(project_path: str, types: List[str], fail_on=None) -> Lis
             print(f"[!] yarn audit skipped: {reason}", file=sys.stderr)
             records.append(_declined("yarn-audit", yarn, "yarn.lock", "not_run", reason))
 
-    if "rust" in types:
-        run("rust-deps", ["cargo", "audit"])
-        run("rust-lint", ["cargo", "clippy"])
-
-    if "go" in types:
-        run("go-deps", ["govulncheck", "./..."])
-        run("go-sast", ["gosec", "./..."])
-
-    if "iac" in types:
-        run("iac", ["checkov", "-d", "."])
-        # trivy exits 0 on a finding unless `--exit-code` is given (R2.10).
-        run("iac-misconfig", ["trivy", "fs", "--scanners", "misconfig", "--exit-code", "1", "."])
-
-    if "mcp" in types:
-        # snyk-agent-scan (formerly Invariant mcp-scan): tool poisoning, tool
-        # shadowing, toxic flows across MCP servers and agent skills.
-        # SAFETY: NEVER pass --dangerously-skip-permissions-style flags here
-        # (e.g. --dangerously-run-mcp-servers) — an audit must not auto-start
-        # untrusted MCP servers; starting them is the operator's consent-gated call.
-        run_with_fallback("mcp", ["snyk-agent-scan", "."], ["mcp-scan"])  # legacy Invariant CLI
+    for check in _type_checks(types, AFTER_LOCKFILES):
+        run_check(*check)
 
     return records

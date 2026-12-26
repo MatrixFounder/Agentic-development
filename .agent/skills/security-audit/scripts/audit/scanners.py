@@ -23,6 +23,7 @@ from .helpers import (
     LockfileCopyError,
     find_npm_lockfiles,
     is_self_path,
+    launch_argv,
     npm_audit_dir,
     open_regular_text,
     printable,
@@ -60,7 +61,7 @@ def _npm_audit(lockfile: Path, project_path: str):
                 return rel, [_not_audited(rel, "no package.json beside it")], None
             try:
                 result = subprocess.run(
-                    ["npm", "audit", "--json", "--package-lock-only"],
+                    launch_argv(["npm", "audit", "--json", "--package-lock-only"]),
                     cwd=workdir, capture_output=True, text=True, timeout=NPM_AUDIT_TIMEOUT,
                 )
             except FileNotFoundError:

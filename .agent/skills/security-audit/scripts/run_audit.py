@@ -84,6 +84,7 @@ from audit import (
     external_section,
     incomplete_slots,
     printable,
+    report_tool_readiness,
     run_external_tools,
     scan_code_patterns,
     scan_configuration,
@@ -127,13 +128,15 @@ def run_full_scan(project_path: str, scan_type: str = "all", no_limit: bool = Fa
         "sbom": ("sbom", scan_sbom),
     }
 
+    types = detect_project_types(project_path) if scan_type in ("all", "external") else []
+    report_tool_readiness(project_path, scan_type, types)
+
     for key, (name, scanner) in scanners.items():
         if scan_type == "all" or scan_type == key:
             print(f"[*] Running {name} scan...", file=sys.stderr)
             report["scans"][name] = scanner(project_path)
 
     if scan_type in ("all", "external"):
-        types = detect_project_types(project_path)
         report["external"] = external_section(run_external_tools(project_path, types, fail_on))
 
     report["summary"] = summarize(report)

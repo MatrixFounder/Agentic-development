@@ -607,10 +607,19 @@ class TestToolRecords(ToolCase):
         self.assertEqual((record["status"], record["exit_code"]), ("not_installed", None))
 
     def test_e4_a_timeout_starts_the_fallback_of_the_tree_slot_only(self):
-        self.tool("gitleaks", "exec /bin/sleep 5")
+        self.tool("gitleaks", "exec /bin/sleep 10")
         self.tool("trufflehog")
         (self.project / ".git").mkdir()
-        with mock.patch.object(helpers, "TOOL_TIMEOUT", 1):
+        run_tool = external.run_tool
+
+        def run(cmd, *args):
+            # The short limit is for gitleaks only: on a loaded host the start of the fallback
+            # alone can take longer than a second.
+            limit = 0.5 if cmd[0] == "gitleaks" else helpers.TOOL_TIMEOUT
+            with mock.patch.object(helpers, "TOOL_TIMEOUT", limit):
+                return run_tool(cmd, *args)
+
+        with mock.patch.object(external, "run_tool", run):
             records = self.records()
         self.assertEqual([(r["tool"], r["status"]) for r in self.slot(records, "secrets-tree")],
                          [("gitleaks", "timed_out"), ("trufflehog", "ran")])

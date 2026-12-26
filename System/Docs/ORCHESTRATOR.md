@@ -13,6 +13,13 @@
 ## Overview
 The **Structured Tool Calling** subsystem lets a tool-less runtime perform deterministic actions on the file system and git repository through the `execute_tool` dispatcher (`schemas.py` definitions + `tool_runner.py`). It is the **fallback** for harnesses without native tool execution, and the home of the framework-unique `generate_task_archive_filename` tool.
 
+For VDD review, supply the confirmed active runtime to
+[parallel orchestration §1.1](../../.agent/skills/skill-parallel-orchestration/SKILL.md#11-runtime-selection).
+In a mixed installation the runtime hint takes precedence over installed role files.
+Use `python3 .agent/tools/tree_fingerprint.py` in PowerShell or Git Bash from the reviewed
+worktree. Send the measured value in the brief and compare the caller's pre- and post-review
+values with the reviewer's quote before accepting the verdict.
+
 ## Table of Contents
 - [Components](#components)
 - [Security Model](#security-model)

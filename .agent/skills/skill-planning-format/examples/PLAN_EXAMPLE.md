@@ -5,22 +5,22 @@
 ## Task Execution Sequence
 
 ### Stage 1: Structure Creation and Cleanup
-- **Task 1.1** — Analyze and Map Existing Documentation
+- **Task 146.1** — Analyze and Map Existing Documentation
   - Use Cases: UC-01
-  - Description File: `docs/tasks/task-1-01-audit-docs.md`
+  - Description File: `docs/tasks/task-146-01-audit-docs.md`
   - Priority: Critical
   - Dependencies: none
 
-- **Task 1.2** — Regenerate Table of Contents
+- **Task 146.2** — Regenerate the Contents
   - Use Cases: UC-02
-  - Description File: `docs/tasks/task-1-02-regen-toc.md`
+  - Description File: `docs/tasks/task-146-02-regen-toc.md`
   - Priority: High
-  - Dependencies: Task 1.1
+  - Dependencies: Task 146.1
 
 ### Stage 2: Content Updates
-- **Task 2.1** — Update Installation Guide
+- **Task 146.3** — Update Installation Guide
   - Use Cases: UC-03
-  - Description File: `docs/tasks/task-2-01-install-guide.md`
+  - Description File: `docs/tasks/task-146-03-install-guide.md`
   - Priority: Medium
   - Dependencies: none
 
@@ -32,9 +32,9 @@
 {
   "schema": "plan-schedule/v1",
   "tasks": [
-    {"id": "1.1", "title": "Map Existing Documentation", "stage": "Stage 1", "est": 4, "deps": [], "status": "not-started"},
-    {"id": "1.2", "title": "Regenerate Table of Contents", "stage": "Stage 1", "est": 2, "deps": ["1.1"], "status": "not-started"},
-    {"id": "2.1", "title": "Update Installation Guide", "stage": "Stage 2", "est": 3, "deps": [], "status": "not-started"}
+    {"id": "146.1", "title": "Map Existing Documentation", "stage": "Stage 1", "est": 4, "deps": [], "status": "not-started"},
+    {"id": "146.2", "title": "Regenerate the Contents", "stage": "Stage 1", "est": 2, "deps": ["146.1"], "status": "not-started"},
+    {"id": "146.3", "title": "Update Installation Guide", "stage": "Stage 2", "est": 3, "deps": [], "status": "not-started"}
   ]
 }
 ```
@@ -48,6 +48,6 @@
 
 | Use Case | Tasks |
 |-----------|--------|
-| UC-01 (Audit) | 1.1 |
-| UC-02 (TOC Gen) | 1.2 |
-| UC-03 (Install Guide) | 2.1 |
+| UC-01 (Audit) | 146.1 |
+| UC-02 (TOC Gen) | 146.2 |
+| UC-03 (Install Guide) | 146.3 |

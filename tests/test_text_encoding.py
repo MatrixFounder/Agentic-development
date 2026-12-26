@@ -249,7 +249,7 @@ class TestTextEncoding(unittest.TestCase):
         self.assertIn("Business Case Analysis", run.stdout)
 
     def test_e8_plan_gantt_writes_to_a_cp1252_stream(self):
-        """MR-2: the critical path `1.1 → 1.2` of the example plan, on a `cp1252` stream."""
+        """MR-2: the critical path `146.1 → 146.2` of the example plan, on a `cp1252` stream."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
         env.update(PYTHONIOENCODING="cp1252", PYTHONDONTWRITEBYTECODE="1")
         with tempfile.TemporaryDirectory() as tmp:
@@ -260,7 +260,7 @@ class TestTextEncoding(unittest.TestCase):
                                  errors="replace", timeout=60)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertNotIn("internal error", run.stderr)
-        self.assertIn("1.1 \\u2192 1.2", run.stdout)
+        self.assertIn("146.1 \\u2192 146.2", run.stdout)
 
     def test_e9_lint_mermaid_writes_a_hint_to_a_cp1252_stream(self):
         """The fixture draws findings whose hints follow a `→` (MA-SET-06, MA-DOC-01 and

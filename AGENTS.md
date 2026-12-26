@@ -4,11 +4,11 @@ You are the **Orchestrator Agent** powering this IDE.
 Your Source of Truth is the folder `/System/Agents` (root prompts) and the `.agent/skills/` folder (active skills).
 
 ## Pipeline First
-When the user gives you a task via Composer (Cmd+I), run the **Agentic Pipeline** defined in `00_agent_development.md` and `01_orchestrator.md` before writing code.
+When the user submits a development task in the active harness, run the **Agentic Pipeline** defined in `00_agent_development.md` and `01_orchestrator.md` before writing code.
 
 ## SKILLS SYSTEM INTEGRATION
 This project uses a modular Skills System.
-- **Active Skills**: `.cursor/skills/` (Symlinked to `.agent/skills/`).
+- **Active Skills**: `.agent/skills/` is the framework source. Vendor installations can expose it through `.agents/skills/` (Codex) or `.cursor/skills/` (Cursor).
 - **Protocol**: When an agent prompt references a skill (e.g., `core-principles`), you MUST read the corresponding file in `.agent/skills/` to load that logic.
 
 ## SYMLINK RESOLUTION
@@ -74,11 +74,11 @@ Before starting the standard pipeline, check if the user's request matches a wor
    - If task is trivial (typo, UI tweak, simple bugfix), **PROPOSE** `/light` workflow.
    - If no variant specified, default to standard `01-04`.
    - **Review dispatch — which reviewer, and what it costs** (measured: `docs/reviews/ab-experiment-075.md` — N=3, 24 sealed seeded bugs, 240 agents). Default for **recall**: ONE reviewer with the **plain exhaustive prompt** ("report every issue incl. low-confidence ones, with confidence + severity; filter downstream") — arm A, **0.931 recall at 690k tokens**. `vdd-adversarial` is a **PRECISION tool, not a recall tool**: adversarial framing **costs 6.9pp of recall** and buys FP -16% and bikeshedding 3.9% vs 13.0% — reach for it when a review is noisy, not when something must not be missed. `vdd-multi` is the **end-of-development** coverage / CI-gating pass: the only arm to find all 24 bugs (100% pooled) and the only one to catch the perf bug, but it **missed its pre-registered cost bar** — +5.6pp over arm A at **3.25x tokens**, FP/file 9.63 vs 7.37. Use it at a release or CI boundary, or when missing one bug costs more than 3x review tokens. **Do not author a bespoke review harness** (N lenses x M skeptics) **on your own initiative** — Discovery above exists to find these first. One IS legitimate when the **operator asks for it or a standing instruction calls for it**; then state its agent budget before running it. Either way, same-model agreement is `corroborated`, NOT independent confirmation (`vdd-multi` Phase 2 rule 3), so a majority vote among same-model critics buys less independence than it appears to.
-3. **Teams Dispatch (Wave 1)** — the MECHANISM; *when* to reach for it is the review-dispatch rule above. `vdd-multi` spawns the three critics (`critic-logic`, `critic-security`, `critic-performance`). **This file is read by more than one runtime — do not run the §1.1 detector (it is first-match-wins and resolves to Claude Code in any repo that also has `CLAUDE.md`). Load your own reference directly** from `.agent/skills/skill-parallel-orchestration/references/`:
+3. **Teams Dispatch** — `vdd-multi` spawns the three critics (`critic-logic`, `critic-security`, `critic-performance`). For Step 3 of `vdd-03-develop`, including when called by the chain, spawn one fresh reviewer where the active harness supports it. For both workflows supply the confirmed active harness as the `runtime` hint to `skill-parallel-orchestration` §1.1:
    - **Codex** → `codex-cli.md` (spawn-and-consolidate).
    - **Cursor** → `cursor.md` (up to 10 concurrent).
 
-   Both are documented scaffolds, not yet end-to-end validated, but "no parallel primitive outside Claude Code" is **obsolete**. Sequential role-switching (`sequential-fallback.md`) is the **last resort** for genuinely primitive-less runtimes, not the default. Decision rule between Layer A (parallel spawn) and Layer B (peer communication) lives in that skill §2.2 and `System/Agents/01_orchestrator.md` §5.1.
+   The references record their validation scope. Use sequential role-switching (`sequential-fallback.md`) when independent dispatch is unavailable and record the degraded result. The decision rule between Layer A and Layer B lives in that skill §2.2 and `System/Agents/01_orchestrator.md` §5.1.
 4. **Execution**: If a matching workflow is found, execute its steps strictly.
    - Global Protocols (like `skill-archive-task`, `skill-update-memory`, and the end-of-run Retro from `run-feedback` SKILL.md §7) apply inside workflows too, unless the workflow or the operator skips one explicitly.
    - Persist session state at every phase boundary with the command in **Session State Persistence** above.

@@ -133,6 +133,9 @@ For **each** task in the plan, you must create a separate file: `docs/tasks/task
   after `05` is `05a`, the next one `05b`; `05` keeps its name.
 - The file's first H1 is `# Task {ID}-{SubID}: {Task Name}`, e.g. `# Task 033-05a: Test database`.
   Older files write `# Task {ID}.{SubID}`; both forms are read.
+- In `docs/PLAN.md` the same task is `Task {ID}.{N}`, where `{N}` is `{SubID}` without its leading
+  zeros: `Task 146.1` is `docs/tasks/task-146-01-audit-docs.md`. The file name without `.md` is
+  the task's review key (`skill-session-state` §5.3).
 - `skill-archive-task` tells a sub-task from a parent archive by this H1 first and by the
   filename second (TASK 114). A file with the H1 `# Task {ID}: …` is read as a parent archive;
   a file whose H1 names no task ID is classified by its filename.

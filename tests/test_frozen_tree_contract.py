@@ -117,7 +117,8 @@ QUOTE_MARKER = re.compile(r"quote (?:the|this|that|it)?\s*(?:supplied\s+|given\s
 #: 600-second turn.
 HASH_COMMANDS = re.compile(
     r"\b(?:shasum|sha256sum|sha1sum|md5sum|openssl\s+dgst"
-    r"|git\s+rev-parse|git\s+hash-object|git\s+diff\b[^\n]*\|)", re.IGNORECASE)
+    r"|tree_fingerprint\.py|git\s+rev-parse|git\s+hash-object|git\s+diff\b[^\n]*\|)",
+    re.IGNORECASE)
 
 
 def _is_scanned(path: Path) -> bool:
@@ -139,7 +140,7 @@ def _carriers() -> set:
             if not path.is_file() or not _is_scanned(path):
                 continue
             if CONTRACT_TOKEN in path.read_text(encoding="utf-8", errors="replace"):
-                found.add(str(path.relative_to(PROJECT_ROOT)))
+                found.add(path.relative_to(PROJECT_ROOT).as_posix())
     return found
 
 

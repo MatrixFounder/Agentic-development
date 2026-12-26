@@ -1,4 +1,4 @@
-# TASK 146 — [LIGHT] Prompt audit: the loaded prompts drop pressure wording, dead references and three contradictions
+# TASK 147 — [LIGHT] The reference checker follows one path form and changes only line numbers
 
 <!-- contract:meta -->
 
@@ -6,166 +6,126 @@
 
 | Field | Value |
 | :--- | :--- |
-| Task ID | 146 |
-| Slug | prompt-audit-wording |
+| Task ID | 147 |
+| Slug | positional-refs-paths |
 | Type | Light Mode (D1) |
-| Source | the operator's `/doctor prompt-audit` of 2026-12-09 |
-| Base revision | `375b84c5ce0a2f14e8f0cfc995b573a7186f902e` |
-| Archive name | `task-146-prompt-audit-wording.md` |
-| Revision | 2 |
+| Source | the review of PR #10; the operator's request of 2026-12-26 |
+| Base revision | `8898b42a30d7929e07e3f1a0dad24d32721425a2` |
+| Archive name | `task-147-positional-refs-paths.md` |
+| Revision | 3 |
 
-**Request.** The operator ran a prompt audit over the configuration that loads into sessions of
-this project. The target model is Claude Opus 5.5. The audit reported findings H1–H3, M1–M6 and
-flags F1–F11. The operator then reviewed each edit before it was applied.
+**Request.** The operator merged PR #10 and asked to fix the errors that remain in
+`check_positional_refs.py`.
 
-**Finding.**
-- A model of this generation follows an instruction literally. A rule in capitals (`MUST`,
-  `NEVER`, `CRITICAL`) is applied wider than its text.
-- Three bootstrap passages name files that do not exist: `agent_prompt.md`, `.cursorrules`,
-  `.gemini/GEMINI.md`.
-- Three rule pairs contradict each other (F1, F3, and §1 of `developer-guidelines`).
+**Finding.** Each defect below was reproduced on base `8898b42`. F1 to F3 were reproduced on
+macOS with Windows path rules or a Windows code page, not on a Windows host.
 
-**Revision 2** follows code review cycle 1 (APPROVED, with findings). D9 records the findings and
-their fixes.
+- F1 — On Windows a target path carries backslashes, and git prints forward slashes.
+  `DRIFT_SUSPECT` is not reported there for a path with a directory.
+- F2 — On Windows with Python 3.13 or later, `safe_join` accepts `/etc/passwd.py`. The joined path
+  is `C:\etc\passwd.py`, outside the repository.
+- F3 — Four tests of `tests/test_positional_refs.py` read or write text in the host code page and
+  fail on Windows. No CI job runs this file on Windows.
+- F4 — Git escapes a non-ASCII path in the output of `diff` and `ls-files`. The default scope
+  skips an edited document with a Cyrillic name and reports `NOTHING CHECKED`.
+- F5 — `--targets-changed` does not select a document that cites by a relative Markdown link, one
+  whose path starts with `../`.
+- F6 — On macOS `--all docs --fix` skips a document whose name is stored in the NFD form, such as
+  one with `й`. The note says that git ignores it.
+- F7 — `--fix` converts the line ends of the document: CR LF becomes LF on macOS and Linux, and LF
+  becomes CR LF on Windows.
+- F8 — When a form feed precedes the reference, `--fix` counts a repair that it did not write, or
+  stops with `IndexError`.
+- F9 — `--fix` rewrites the first line number in the text of a reference. A label such as
+  `src/app.py#L2` changes, and the link stays stale. It also writes `-L5` where the author wrote
+  `-5`.
+- F10 — `--fix` stops with a traceback on a document that is not valid UTF-8, after it has written
+  other documents.
+
+**Revision 2** follows code review cycle 1: CHANGES REQUESTED, with one BLOCKING, two MAJOR, seven
+MINOR and eight NIT findings. D6 records them. F9 and F10 come from it, and both exist on the base.
+
+**Revision 3** follows cycle 2: APPROVED, with four MINOR and four NIT findings. D7 records them.
 
 <!-- contract:decisions -->
 
 ## 1. Decisions
 
-- D1, 2026-12-09, operator: `/light`, as in TASK 134. The run has the edits, the test run, one
-  exhaustive code reviewer and one fix pass. It has no meta-audit, although the edits reach the
-  bootstrap files and TIER 0/1 skills. It has no security audit: no script, input or dependency
-  changes; the one code edit is a version pin in a test.
-- D2, 2026-12-09, operator: each edit was approved before it was applied.
-- D3, 2026-12-09, operator: the wording targets current models in general, not Opus alone. The
-  operator named Sol, Neon, Kimi and DeepSeek.
-- D4, 2026-12-09, operator: a list stays repeated where a model would otherwise fetch it from
-  another file (R11, R12).
-- D5, 2026-12-09, operator: the TDD dispatch loads a skill, not a workflow (R2).
-- D6, 2026-12-09, operator: the framework version is v3.58.0. Rejected: v3.57.1 — the scope of
-  the meta-audit and the TIER 1 list change what an agent loads and runs.
-- D7, 2026-12-09, operator: one commit here and one in `Universal-skills`; no push.
-- D8, 2026-12-09, operator: F5, F6, F7, F10 and F11 change no file (§5).
-- D9, 2026-12-09, operator: code review cycle 1 returned APPROVED with findings.
-  1. Fixed in this run: M1 to M5, N1 to N4, N6 to N10, N13 and N15 to N18.
-  2. M2: §0 of `core-principles` keeps its subject, the "Agentic Mode" instructions. Revision 1
-     widened it to every built-in instruction of a harness.
-  3. N10: the failure conditions of `skill-self-improvement-verificator` name the three bootstrap
-     files in place of `GEMINI.md`.
-  4. No file change: N5, N11, N12, N14, the backlog record `wi-14` and
-     `docs/migration-to-claude.md`.
+- D1, 2026-12-26, operator: `/light`. The run has red tests, the edits, the CI gates and one code
+  reviewer in at most two cycles. It has no meta-audit, although `documentation-standards` is a
+  TIER 1 skill, and no separate security audit. The reviewer checks F2.
+- D2, 2026-12-26, operator: F4 and F5 are fixed in this task.
+- D3, orchestrator: F7 and F8 join the task. They were found while the tests were written, in the
+  function that F6 reaches.
+- D4, orchestrator: both Windows jobs run `tests/test_positional_refs.py`. No other gate shows
+  that F1 to F3 are fixed on a Windows host.
+- D5, orchestrator: the framework release is v3.58.2. Its changelog entry also names PR #7 and
+  PR #10, which were merged with no entry. The commit waits for the operator.
+- D6, orchestrator: code review cycle 1.
+  1. Fixed in this run: findings 1 to 9, 11 to 14 and 16.
+  2. Finding 3: `docs_citing` also tries a link as a repo-relative path, for the selection only. The
+     base selected such a document, and `classify` reports its link as `UNRESOLVABLE`.
+  3. No change: finding 10, a remark about the base run of two tests. Findings 15, 17 and 18 are
+     out of scope (§5).
+- D7, orchestrator: the findings of cycle 2 are fixed in place with no review round 3, under the
+  operator's standing rule of 2026-10-16.
+  1. Findings 1 to 3 are gaps in the fixes of cycle 1: a dotted path is no shorthand, an ambiguous
+     link selects its document, and both sides of a comparison take one Unicode form.
+  2. Findings 4 to 7 change tests and records.
+  3. Finding 8 stays: a link to a directory whose name starts with two dots now resolves, and
+     `./C:/x.py` is refused.
 
 <!-- contract:requirements -->
 
 ## 2. Requirements
 
-- R1 (H1) — `skill-phase-context` 1.3 → 1.4:
-  1. the TIER 0 table lists `skill-session-state`;
-  2. the token columns of the TIER 0, TIER 1 and TIER 2 tables are removed;
-  3. the bootstrap files are named `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, in the loading rule and
-     in Referenced By.
-  `System/Docs/SKILL_TIERS.md:12` names the same three files.
-- R2 (H2) — The TDD dispatch line of the three bootstrap files loads `tdd-strict` for
-  high-assurance work and `tdd-stub-first` otherwise.
-- R3 (H3, M5) — `skill-enhancer` 1.4 → 1.5, in both copies:
-  1. the edit step names the edit tool of each harness and forbids a whole-file write;
-  2. the writing-style row pairs an imperative with its reason. `MUST` plus a reason stays for
-     safety-critical steps;
-  3. item 6 of `references/vdd_checklist.md` names the same edit tools.
-- R4 (M1) — The three bootstrap files:
-  1. the heading `## Pipeline First` replaces the capitalised pipeline gate;
-  2. the Planning step reads `Follow the Stub-First strategy (`tdd-stub-first`).`;
-  3. `## Pipeline Gate` of `CLAUDE.md` and `GEMINI.md` states the gate and its one exception,
-     `/light`, without capitals. `AGENTS.md` has no such section.
-- R5 (M2) — The three bootstrap files:
-  1. Global Protocols apply inside workflows unless the workflow or the operator skips one;
-  2. the Execution step refers to the phase-boundary rule above instead of repeating it;
-  3. no `MANDATORY` or `CRITICAL` remains, in a heading or a rule.
-- R6 (M3) — The TIER 0 skills state their rules without capitals:
-  1. `core-principles` 1.1 → 1.2, §0, whose subject stays the "Agentic Mode" instructions;
-  2. `artifact-management` 1.6 → 1.7, Dual State Tracking and Archiving Protocol;
-  3. `skill-phase-context`, the TIER 0 section;
-  4. `skill-session-state` 1.4 → 1.5, §4 step 3, which names what a missing flag loses.
-  The TIER 0 line of the three bootstrap files reads `Read these four skills at session start,
-  before the first task`.
-- R7 (M4) — `developer-guidelines` 1.13 → 1.14:
-  1. the Red Flags keep the `-> **WRONG**` form and drop capitals inside the rule. The first one
-     points to §1;
-  2. §1 forbids refactoring code the task did not need to touch, which `Task Traceability`
-     already allows for touched code;
-  3. the incident sentence of `Scope by task type` is removed.
-- R8 (M4) — `documentation-standards` 1.9 → 1.10: the headings of §4 and §5 drop `(CRITICAL)`;
-  §2 reads `Document every class and function.`
-- R9 (M6) — `skill-session-state` §3 item 4 drops its incident clause.
-- R10 (F1) — `core-principles` §3 `No Assumptions` forbids a guess stated as a fact and defers
-  to the Ambiguity Protocol for when to ask.
-- R11 (F2, F3):
-  1. `skill-safe-commands` 1.5 → 1.6: the `SafeToAutoRun` steps apply to a harness whose shell
-     tool takes an approval flag; under Claude Code the agent sets no flag;
-  2. `skill-self-improvement-verificator` 1.1 → 1.2: its scope and description name the key
-     components of the Self-Improvement Mode section, and the skill applies to them only. Its
-     failure conditions name the three bootstrap files in place of `GEMINI.md`.
-- R12 (F4) — The TIER 1 list of `CLAUDE.md` names `skill-task-model`, `skill-planning-format`
-  and `architecture-format-extended` with its three conditions, as `skill-phase-context` and the
-  role prompts do.
-- R13 (F8) — `CLAUDE.md` and `GEMINI.md`: a partial read is read to the end; a file that cannot
-  be read stops the run. The heading drops `(MUST READ)`.
-- R14 (F9):
-  1. the H1 of `CLAUDE.md` and `GEMINI.md` names its own file;
-  2. the Architecture step names Stub-First only; `docs/ARCHITECTURE.md` §6 drops
-     `One Giant Column`;
-  3. the Development step checks that the E2E test passes on the stubs (`tdd-stub-first`).
-- R15 — `tests/test_session_state_contract.py` pins `skill-session-state` 1.5.
+- **R1** (F1) Each repo-relative path that the script compares, reports or returns has forward
+  slashes on every OS.
+- **R2** (F2) `safe_join` returns `None` for a path that starts with `/`, and on Windows for one
+  that starts with `\`, on every supported Python version.
+- **R3** (F4) `_git` turns off path escaping for every command.
+- **R4** (F5) `classify` and `docs_citing` resolve the path of a reference with one function.
+- **R5** (F6) On macOS the name of a document and the path of a reference match the git name in
+  either Unicode form, for each value of `core.precomposeunicode`.
+- **R6** (F7, F8, F9) `--fix` changes only the line numbers of a repaired reference. Every other byte
+  of the document stays, and the repair count equals the number of rewritten references.
+- **R7** (F3) A test that reads or writes non-ASCII text names the encoding.
+- **R8** (F3) Both Windows jobs of `framework-gates.yml` run `tests/test_positional_refs.py`, and a
+  test fails when a job drops the step.
+- **R9** (F10) `--fix` leaves a document that is not valid UTF-8 unchanged and reports the number of
+  such documents.
 
 <!-- contract:files -->
 
 ## 3. Files
 
-- `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` — R2, R4 to R6, R12 to R14.
-- `.agent/skills/skill-phase-context/SKILL.md` — R1, R6.
-- `System/Docs/SKILL_TIERS.md` — R1.
-- `.agent/skills/skill-enhancer/SKILL.md` and its copy in `Universal-skills` — R3.
-- `.agent/skills/skill-enhancer/references/vdd_checklist.md` and its copy in `Universal-skills` —
-  R3.
-- `.agent/skills/core-principles/SKILL.md` — R6, R10.
-- `.agent/skills/artifact-management/SKILL.md` — R6.
-- `.agent/skills/skill-session-state/SKILL.md` — R6, R9.
-- `.agent/skills/developer-guidelines/SKILL.md` — R7.
-- `.agent/skills/documentation-standards/SKILL.md` — R8.
-- `.agent/skills/skill-safe-commands/SKILL.md` — R11.
-- `.agent/skills/skill-self-improvement-verificator/SKILL.md` — R11.
-- `docs/ARCHITECTURE.md` — R14.
-- `tests/test_session_state_contract.py` — R15.
-- `README.md`, `README.ru.md` — D6.
-- `docs/tasks/task-145-plan-status-dropped.md`, `docs/plans/plan-145-plan-status-dropped.md` —
-  the archives of TASK 145.
+- `.agent/skills/documentation-standards/scripts/check_positional_refs.py`
+- `tests/test_positional_refs.py`
+- `.github/workflows/framework-gates.yml`
+- `CHANGELOG.md`, `CHANGELOG.ru.md`, `README.md`, `README.ru.md`
+- `docs/TASK.md`; the archive of TASK 146
 
 <!-- contract:acceptance -->
 
 ## 4. Acceptance
 
-- TC-01 — the tests that read a bootstrap file or an edited skill → pass.
-- TC-02 — `validate_skill.py` on each edited skill → `PASSED`, with no warning that the HEAD copy
-  lacks.
-- TC-03 — `grep -E 'MANDATORY|CRITICAL'` over the three bootstrap files → no match.
-- TC-04 — the two copies of `skill-enhancer/SKILL.md` → byte-identical.
-- TC-05 — `agent_prompt.md`, `.cursorrules`, `.gemini/GEMINI.md`, `One Giant Column` and
-  `rendering/scrolling` → no match in the three bootstrap files or `skill-phase-context`.
-- TC-06 — `analyze_gaps.py` on `skill-enhancer`, `developer-guidelines` and
-  `documentation-standards` → no finding that the HEAD copy lacks.
+- TC-1 — a new test for each of F1, F2 and F4 to F10 → fails on the base script, passes after the
+  fix. The tests of F1 and F2 run the script with the path rules of `ntpath`.
+- TC-2 — `tests/test_positional_refs.py` under the code pages 1251 and 8859-1, with
+  `-X utf8=0` → pass.
+- TC-3 — `python3 tests/run_tests.py` and the commands of `framework-gates.yml` → pass.
+- TC-4 — the base script and the fixed one over this repository → the same findings for
+  `--all docs`, `--all .agent System` and the default scope. `--targets-changed` may add documents
+  that cite by a relative link (F5), and drops none.
+- TC-5 — both Windows jobs → pass, in the first CI run after the push.
 
 <!-- contract:out-of-scope -->
 
-## 5. Out of scope and residuals
+## 5. Out of scope
 
-- F5 — `hooks-creator` serves Gemini CLI, and its description says so. Its capitals guard hook
-  security.
-- F6 — `disable-model-invocation` on pipeline skills. The listing drops the descriptions of the
-  least invoked skills first, and the flag blocks preloading into a subagent. The budget is a
-  setting (`skillListingBudgetFraction`), outside a prompt audit.
-- F6b — the leading comment in five `obsidian-llm-wiki` skills. Another agent carries it in that
-  project.
-- F7 — six skill names exist at project and personal level. The copies match byte for byte,
-  `.DS_Store` aside.
-- F10 — task and record IDs inside rules. `core-principles` §1 requires the traceability.
-- F11 — the agents and skills of security checks.
+- PR #6, #8, #9 and #11 — reviewed on their own.
+- A path that holds a control character, a quote or a backslash: git escapes it in every mode.
+- Letter case. On macOS and Windows a path in another case opens the file and does not match the
+  name that git reports.
+- A range whose referent is not on its first line. `--fix` moves the start of the range to the
+  referent, as before.

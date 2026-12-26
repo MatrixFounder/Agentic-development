@@ -354,6 +354,10 @@ jobs:
       - name: Run the text-encoding check
         run: python -m pytest -p no:cacheprovider -q tests/test_text_encoding.py
 
+      # TASK 147 R8: the reference checker, where a path has backslashes and a drive.
+      - name: Run the reference-checker tests
+        run: python -m pytest -p no:cacheprovider -q tests/test_positional_refs.py
+
   session-state-windows-main:
     name: Session state on Windows (3.14)
     runs-on: windows-latest
@@ -392,3 +396,7 @@ jobs:
       # TASK 139 D6: the check of text encodings, where the codec of the locale is cp1252.
       - name: Run the text-encoding check
         run: python -m pytest -p no:cacheprovider -q tests/test_text_encoding.py
+
+      # TASK 147 R8: the reference checker, where a path has backslashes and a drive.
+      - name: Run the reference-checker tests
+        run: python -m pytest -p no:cacheprovider -q tests/test_positional_refs.py

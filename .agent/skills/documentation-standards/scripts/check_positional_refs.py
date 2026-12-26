@@ -39,8 +39,9 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 # Extensions a positional reference may point at. An explicit allowlist keeps
@@ -233,10 +234,6 @@ class Ref:
     #: Column offsets of the line-number token, so ``--fix`` can rewrite exactly it.
     num_start: int = 0
     num_end: int = 0
-    #: Column offsets of the WHOLE reference span. ``--fix`` rewrites inside this slice and
-    #: reassembles the line around it untouched, so no other byte of the document can move.
-    span_start: int = 0
-    span_end: int = 0
 
     @property
     def label(self) -> str:
@@ -371,7 +368,8 @@ def _git(root: Path, *args: str) -> list[str]:
     """
     try:
         proc = subprocess.run(
-            ["git", "-C", str(root), *args],
+            # Without quotepath=false git escapes a non-ASCII name, and no file has that name.
+            ["git", "-C", str(root), "-c", "core.quotepath=false", *args],
             capture_output=True,
             text=True,
             # Git prints paths in UTF-8 on every OS; the default here is the host code page.
@@ -387,12 +385,13 @@ def _git(root: Path, *args: str) -> list[str]:
         detail = proc.stderr.strip().splitlines()
         hint = detail[0] if detail else f"exit {proc.returncode}"
         raise GitError(f"`git {' '.join(args)}` failed: {hint}")
-    return [ln for ln in proc.stdout.splitlines() if ln.strip()]
+    # Not splitlines(): it also breaks at U+2028 and U+0085, which a file name may hold.
+    return [ln for ln in proc.stdout.split("\n") if ln.strip()]
 
 
 def tracked_files(root: Path) -> list[str]:
     """Return every git-tracked path in the repository, repo-relative."""
-    return _git(root, "ls-files")
+    return [git_name(path) for path in _git(root, "ls-files")]
 
 
 def has_commits(root: Path) -> bool:
@@ -404,13 +403,36 @@ def has_commits(root: Path) -> bool:
         return False
 
 
+def repo_path(path: str) -> str:
+    """Normalize a path to the form git prints: forward slashes on every OS."""
+    return os.path.normpath(path).replace(os.sep, "/")
+
+
+def git_name(name: str) -> str:
+    """Return a file name in one Unicode form, so that two names of one file compare equal.
+
+    macOS opens a file by its NFC and its NFD name alike. A directory listing gives the form the
+    file was created with, and git gives NFC or that form, by ``core.precomposeunicode``.
+    """
+    return unicodedata.normalize("NFC", name) if sys.platform == "darwin" else name
+
+
+def _is_rooted(path: str) -> bool:
+    """Return whether joining ``path`` to a directory would discard that directory.
+
+    From Python 3.13 on, ``ntpath.isabs`` is false for ``/etc/x.py``, which has a root and no
+    drive. Joined to ``C:\\repo`` it still gives ``C:\\etc\\x.py``.
+    """
+    return path.startswith(("/", os.sep)) or os.path.isabs(path) or path[1:2] == ":"
+
+
 def safe_join(root: Path, rel: str) -> Path | None:
     """Join a document-supplied path to the repository root, refusing escapes.
 
     The check is **lexical** and does not call ``resolve()``: this repository legitimately
     contains symlinked skill directories, and resolving them would push a valid target
     outside the root and reject it. Traversal and absolute paths are still refused, so a
-    document cannot make the tool read arbitrary files on the host.
+    document reaches a file outside the root only through a symlink that the work tree holds.
 
     Args:
         root: Repository root.
@@ -419,10 +441,10 @@ def safe_join(root: Path, rel: str) -> Path | None:
     Returns:
         The joined path, or ``None`` if the path is absolute or escapes the root.
     """
-    if os.path.isabs(rel) or (len(rel) > 1 and rel[1] == ":"):
+    normalized = repo_path(rel)
+    if _is_rooted(rel) or _is_rooted(normalized):
         return None
-    normalized = os.path.normpath(rel)
-    if normalized == ".." or normalized.startswith(".." + os.sep) or os.path.isabs(normalized):
+    if normalized == ".." or normalized.startswith("../"):
         return None
     return root / normalized
 
@@ -465,7 +487,7 @@ def changed_files(root: Path, base: str) -> set[str]:
     Raises:
         GitError: If ``base`` cannot be resolved to a commit.
     """
-    untracked = set(_git(root, "ls-files", "--others", "--exclude-standard"))
+    untracked = {git_name(p) for p in _git(root, "ls-files", "--others", "--exclude-standard")}
 
     if base == "HEAD" and not has_commits(root):
         # A repository with no commits: every file present is part of the first change.
@@ -476,7 +498,7 @@ def changed_files(root: Path, base: str) -> set[str]:
     except GitError as exc:
         raise GitError(f"unknown revision {base!r} — nothing was compared") from exc
 
-    return set(_git(root, "diff", "--name-only", base)) | untracked
+    return {git_name(p) for p in _git(root, "diff", "--name-only", base)} | untracked
 
 
 def extract_refs(doc_rel: str, text: str) -> list[Ref]:
@@ -523,8 +545,6 @@ def extract_refs(doc_rel: str, text: str) -> list[Ref]:
                     referent=extract_referent(line, m.end()),
                     num_start=m.start("line"),
                     num_end=m.end("line"),
-                    span_start=m.start(),
-                    span_end=m.end(),
                 )
             )
     return refs
@@ -670,7 +690,7 @@ def resolve_ordinal_target(root: Path, antecedent: str) -> str | None:
     """
     joined = safe_join(root, antecedent)
     if joined is not None and joined.is_file():
-        return os.path.normpath(antecedent)
+        return repo_path(antecedent)
 
     skill = safe_join(root, f".agent/skills/{antecedent}/SKILL.md")
     if skill is not None and skill.is_file():
@@ -779,6 +799,37 @@ def classify_referent(ref: Ref, target: str, lines: list[str]) -> Finding | None
     )
 
 
+def resolve_reference(ref: Ref, root: Path, index: dict[str, list[str]]) -> list[str] | None:
+    """Return the repo-relative files that a reference may name.
+
+    Args:
+        ref: The reference to resolve.
+        root: Repository root.
+        index: Suffix index built by :func:`build_suffix_index`.
+
+    Returns:
+        One path when the reference is settled, several when a shorthand is ambiguous, none when
+        nothing matches, and ``None`` when the path leaves the repository.
+
+    A Markdown link is document-relative (``docs/reviews/x.md`` -> ``../../.agent/...`` names a
+    repo file). Resolving it against the root instead reported valid links as escaping — the
+    document was correct and the gate was not.
+    """
+    lookup = ref.path
+    if ref.md_link and not os.path.isabs(ref.path):
+        from_doc = repo_path(os.path.join(os.path.dirname(ref.doc), ref.path))
+        if safe_join(root, from_doc) is not None:
+            lookup = from_doc
+
+    joined = safe_join(root, lookup)
+    if joined is None:
+        return None
+    if joined.is_file():
+        return [git_name(repo_path(lookup))]
+    # A shorthand is matched as written: `./app.py` names a file at the root, not any `app.py`.
+    return index.get(git_name(lookup.replace(os.sep, "/")), [])
+
+
 def classify(
     ref: Ref,
     root: Path,
@@ -806,28 +857,13 @@ def classify(
         # reviewer the LAST line of the file as evidence for the FIRST.
         return Finding(ref, "OUT_OF_RANGE", "line numbers start at 1 and ranges ascend")
 
-    # A Markdown link is document-relative (`docs/reviews/x.md` -> `../../.agent/...`
-    # names a repo file). Resolving it against the root instead reported valid links as
-    # escaping — the document was correct and the gate was not.
-    lookup = ref.path
-    if ref.md_link and not os.path.isabs(ref.path):
-        from_doc = os.path.normpath(
-            os.path.join(os.path.dirname(ref.doc), ref.path)
-        )
-        if not from_doc.startswith("..") and safe_join(root, from_doc) is not None:
-            lookup = from_doc
-
-    joined = safe_join(root, lookup)
-    if joined is None:
+    candidates = resolve_reference(ref, root, index)
+    if candidates is None:
         return Finding(
             ref,
             "ESCAPES_ROOT",
             "points outside the repository — refused a read, and not verifiable here",
         )
-
-    candidates = index.get(lookup, [])
-    if joined.is_file():
-        candidates = [os.path.normpath(lookup)]
 
     if not candidates:
         detail = (
@@ -880,9 +916,8 @@ def classify(
     return None
 
 
-#: Inside a reference span only: the code-span numbers, or the Markdown-link ones.
-_SPAN_NUMBERS = re.compile(r":(?P<line>\d+)(?P<range>-\d+)?")
-_SPAN_LINK_NUMBERS = re.compile(r"#L(?P<line>\d+)(?P<range>-L?\d+)?")
+#: The end of a range, directly after the start number: ``-30``, or ``-L30`` in a link.
+_RANGE_END = re.compile(r"(-L?)\d+")
 
 
 def repair_document(root: Path, doc: str, findings: list[Finding]) -> int:
@@ -900,42 +935,37 @@ def repair_document(root: Path, doc: str, findings: list[Finding]) -> int:
 
     * Only ``REFERENT_MOVED``. ``REFERENT_ABSENT`` and ``REFERENT_AMBIGUOUS`` are the cases
       the tool cannot decide, and repairing them would be guessing.
-    * Only inside the reference span. The line is reassembled around that slice, so the
-      referent, the prose and every other reference on the line are byte-identical after.
+    * Only at the columns of the number. The label of a link and a path may hold a number too,
+      and they, the referent, the prose and every other reference on the line stay.
     * Only the number. The referent is the claim and is never machine-written (TASK 103 D4);
       the number is a value derived from it.
+
+    The text is read and written with ``newline=""``: without it Python translates every line end
+    of the document. ``splitlines`` breaks lines where :func:`extract_refs` broke them.
+
+    Raises:
+        UnicodeDecodeError: If the document is not valid UTF-8. Nothing is written.
     """
     movable = [f for f in findings if f.kind == "REFERENT_MOVED" and f.target_line]
     if not movable:
         return 0
 
     path = root / doc
-    text = path.read_text(encoding="utf-8")
-    lines = text.split("\n")
+    with path.open(encoding="utf-8", newline="") as stream:
+        lines = stream.read().splitlines(keepends=True)
 
     # Right-to-left within each line: an earlier rewrite would invalidate later offsets.
-    for finding in sorted(movable, key=lambda f: (-f.ref.doc_line, -f.ref.span_start)):
+    for finding in sorted(movable, key=lambda f: (-f.ref.doc_line, -f.ref.num_start)):
         ref = finding.ref
-        delta = finding.target_line - ref.line
-        new_line, new_end = ref.line + delta, (ref.end + delta) if ref.end else None
-        original = lines[ref.doc_line - 1]
-        segment = original[ref.span_start : ref.span_end]
-        pattern = _SPAN_LINK_NUMBERS if ref.md_link else _SPAN_NUMBERS
-        separator = "#L" if ref.md_link else ":"
+        line = lines[ref.doc_line - 1]
+        head, tail = line[: ref.num_start], line[ref.num_end :]
+        if ref.end:
+            new_end = ref.end + finding.target_line - ref.line
+            tail = _RANGE_END.sub(lambda m: f"{m.group(1)}{new_end}", tail, count=1)
+        lines[ref.doc_line - 1] = f"{head}{finding.target_line}{tail}"
 
-        def rewrite(match: re.Match) -> str:
-            tail = ""
-            if match.group("range"):
-                tail = f"-L{new_end}" if ref.md_link else f"-{new_end}"
-            return f"{separator}{new_line}{tail}"
-
-        lines[ref.doc_line - 1] = (
-            original[: ref.span_start]
-            + pattern.sub(rewrite, segment, count=1)
-            + original[ref.span_end :]
-        )
-
-    path.write_text("\n".join(lines), encoding="utf-8")
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        stream.write("".join(lines))
     return len(movable)
 
 
@@ -961,11 +991,11 @@ def collect_docs(root: Path, changed: set[str], scan_all: list[str] | None) -> l
             candidate = root / base
             if candidate.is_file():
                 if candidate.suffix == ".md":
-                    docs.add(str(candidate.relative_to(root)))
+                    docs.add(candidate.relative_to(root).as_posix())
                 continue
             for path in candidate.rglob("*.md"):
                 if path.is_file():
-                    docs.add(str(path.relative_to(root)))
+                    docs.add(path.relative_to(root).as_posix())
         return sorted(docs)
     return sorted(d for d in changed if d.endswith(".md") and (root / d).is_file())
 
@@ -973,8 +1003,7 @@ def collect_docs(root: Path, changed: set[str], scan_all: list[str] | None) -> l
 def primary_markdown(root: Path) -> set[str]:
     """Markdown files owned by the current worktree, including untracked, non-ignored files."""
     root = root.resolve()
-    paths = _git(root, "-c", "core.quotepath=false", "ls-files",
-                 "--cached", "--others", "--exclude-standard", "--", "*.md")
+    paths = _git(root, "ls-files", "--cached", "--others", "--exclude-standard", "--", "*.md")
     documents = set()
     for rel in paths:
         path = root / rel
@@ -1018,10 +1047,12 @@ def docs_citing(
         for ref in extract_refs(doc, text):
             if ref.pin:
                 continue
-            candidates = index.get(ref.path, [])
-            if (root / ref.path).is_file():
-                candidates = [Path(os.path.normpath(ref.path)).as_posix()]
-            if len(candidates) == 1 and candidates[0] in changed:
+            candidates = resolve_reference(ref, root, index)
+            if ref.md_link and (candidates is None or len(candidates) != 1):
+                # A repo-relative link in a nested document does not work as a link. Select the
+                # document, so that classify() reports it.
+                candidates = resolve_reference(replace(ref, md_link=False), root, index)
+            if candidates and len(candidates) == 1 and candidates[0] in changed:
                 citing.add(doc)
                 break
     return citing
@@ -1117,7 +1148,8 @@ def run(
         docs = sorted(set(docs) | docs_citing(root, index, changed, corpus))
     report.doc_count = len(docs)
 
-    not_owned = 0
+    owned_names = {git_name(doc) for doc in owned_docs}
+    not_owned = not_utf8 = 0
     for doc in docs:
         text = (root / doc).read_text(encoding="utf-8", errors="replace")
         doc_findings: list[Finding] = []
@@ -1139,8 +1171,11 @@ def run(
                     report.referent_missing += 1
 
         if fix:
-            if Path(doc).as_posix() in owned_docs:
-                report.fixed_count += repair_document(root, doc, doc_findings)
+            if git_name(doc) in owned_names:
+                try:
+                    report.fixed_count += repair_document(root, doc, doc_findings)
+                except UnicodeDecodeError:
+                    not_utf8 += 1
             elif any(f.kind == "REFERENT_MOVED" for f in doc_findings):
                 not_owned += 1
 
@@ -1158,6 +1193,8 @@ def run(
             f"--fix left {not_owned} document(s) unchanged: ignored by git or outside this "
             "working tree"
         )
+    if not_utf8:
+        report.notes.append(f"--fix left {not_utf8} document(s) unchanged: not valid UTF-8")
     if report.ordinal_count or report.ordinal_out_of_scope:
         failed = sum(1 for f in report.findings if f.kind == "ORDINAL_MISSING")
         report.notes.append(

@@ -16,6 +16,38 @@
 
 ## 🇺🇸 English Version (Primary)
 
+### **v3.58.2 — The reference checker works on Windows, and `--fix` changes only line numbers (TASK 147)**
+
+Fixes in `check_positional_refs.py` of `documentation-standards`, and in `security-audit`. PR #7 and
+PR #10 come from an outside contributor.
+
+#### Fixed
+
+- **`--targets-changed --fix` stays inside the current work tree** (PR #10). Before, it rewrote line
+  numbers in files that git ignores and in nested worktrees. The run names the number of documents
+  that it left unchanged.
+- **The checker finds changed targets on Windows.** Before, it compared a path with backslashes to
+  the paths of git, and `DRIFT_SUSPECT` was not reported there for a path with a directory.
+- **A path such as `/etc/x.py` is refused on Windows with Python 3.13 or later.** Before, the
+  checker read that file, outside the repository.
+- **A document or a source with a non-ASCII name is checked.** Before, the default run skipped an
+  edited document with a Cyrillic name and reported `NOTHING CHECKED`.
+- **`--targets-changed` selects a document that cites by a relative Markdown link**, one whose path
+  starts with `../`. A run may report references that no earlier run reached.
+- **`--fix` changes only the line numbers of a reference.** Before, it changed the label of a link
+  in place of the link when the label held `#L<number>`. It also converted the line ends of the
+  document to those of the OS, and after a form feed it counted a repair that it did not write.
+- **`--fix` leaves a document that is not valid UTF-8 unchanged and says so.** Before, it stopped
+  with a traceback.
+- **`--all <directory> --fix` repairs a document whose name macOS stores in the NFD form**, such as
+  one with `й`.
+- **`security-audit` scans `.mjs`, `.cjs`, `.mts` and `.cts` files** (PR #7). A project with these
+  files may get findings that earlier scans did not report.
+
+#### Added
+
+- **Both Windows jobs of CI run the tests of the checker.**
+
 ### **v3.58.1 — A new skill draft is valid YAML, and an unfilled or broken one passes no gate**
 
 Changes in `skill-creator` (v2.5 → v2.6) and `skill-enhancer` (v1.5 → v1.6), in canonical and in the

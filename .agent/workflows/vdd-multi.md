@@ -78,7 +78,7 @@ vdd-multi
  │    └── critic-performance  → report  (if in scope)
  ├── Phase 2: MERGE & DEDUPLICATE (main orchestrator)
  ├── Phase 3: ITERATIVE FIX LOOP (per-category; skipped if --no-fix)
- └── Termination: verdict (PASS|FAIL per --fail-on); emit report inline or to --output
+ └── Termination: verdict (PASS|FAIL per --fail-on, or UNVERIFIED); emit report inline or to --output
 ```
 
 ## Prerequisites
@@ -106,7 +106,11 @@ vdd-multi
 
 ## Phase 1 — Parallel critic spawn (Layer A)
 
-**Step 1.0 — Gather execution evidence (orchestrator side; audit-067 C-13).** Critics have no `Bash` (read-only guarantee) — the orchestrator runs the evidence commands **before** spawning and injects results into every critic prompt:
+**Step 1.0 — Gather execution evidence (orchestrator side; audit-067 C-13).** The
+orchestrator runs the evidence commands **before** spawning and supplies the results
+to each critic. Tell critics to report findings and leave files and Git state untouched.
+For Codex, confirm the parent policy blocks writes to the reviewed artifacts and cannot
+approve them during the round before relying on technical read-only enforcement.
 
 1. **Tests**: if a test suite exists for the target scope, run it and capture `command + pass/fail summary (+ failure list)`. If not run, record the honest line `tests: NOT RUN (<reason>)`.
 2. **Security scan**: run `python3 .agent/skills/security-audit/scripts/run_audit.py <scope> --output summary` (or `json`) and capture the summary. If not run, record `scan: NOT RUN (<reason>)`.
@@ -116,11 +120,15 @@ vdd-multi
 
 **Step 1.0b — freeze the tree for the round.** From the spawn until the last critic returns, write
 nothing to the reviewed files: no fix, no mutation run for evidence, no reformat. Recompute the
-fingerprint when the last critic returns and compare it against the value the critics quoted.
-Differing values mean this round measured a state that no longer exists — re-spawn against the
-frozen tree, or record the mismatch and do not report a pass. Measured cost of the missing rule
-(RF-7): a reviewer spent seven extra suite runs and one HIGH finding on the orchestrator's own
-in-flight mutation.
+fingerprint with the same command when the last critic returns. Compare it with the pre-spawn
+value and each value the critics quoted. The two outcomes below are those of
+`skill-parallel-orchestration` §2.4.1. RF-7 measured seven extra suite runs and one HIGH finding
+caused by the orchestrator editing the artifacts mid-round.
+
+- **A mismatch invalidates the round.** Start a fresh round on the frozen tree, or name the
+  mismatch in the report and record no pass.
+- **A missing or unavailable value leaves the round unverified.** Report the findings marked as
+  unverified, with the reason, and record no pass. Do not restart the round for this reason alone.
 
 Evidence is gathered **once per iteration** and given to critics verbatim and identically — it is ground truth, not critic output, so sharing it is NOT cross-pollination.
 
@@ -144,9 +152,8 @@ Execution evidence (supplied by the orchestrator — treat as INPUT; do not re-r
 - Tests: {command + pass/fail summary | NOT RUN (<reason>)}
 - Scan (run_audit.py): {summary | NOT RUN (<reason>)}   ← critic-security only
 - Tree fingerprint: {value (how it was computed) | NOT COMPUTED (<reason>)}
-Quote the tree fingerprint in your report. You cannot compute one — that needs an
-execution tool your role does not have — and quoting it is what lets the orchestrator
-detect an edit that landed while you were reading. No fingerprint line at all: report
+Quote the tree fingerprint from your brief. The orchestrator compares it with the before
+and after values. No fingerprint line at all: report
 "tree fingerprint absent — findings are not pinned to a tree state" and do not signal
 clean-pass.
 If this evidence block is missing entirely, emit the finding "exit-bar condition
@@ -197,7 +204,7 @@ Merge the reports from critics that ran. Apply:
 - Evidence: tests=<run: summary | NOT RUN (<reason>)> · scan=<run: summary | NOT RUN (<reason>)>
 - Total issues (post-dedup): <N>  (critical: <C>, high: <H>, medium: <M>, low: <L>)
 - Convergence: <logic=state> · <security=state> · <performance=state>
-- Verdict (per --fail-on): PASS | FAIL at <severity>
+- Verdict (per --fail-on): PASS | FAIL at <severity> | UNVERIFIED (<reason>)
 
 ## Logic issues
 <items, post-dedup>
@@ -255,9 +262,9 @@ here are reported in one line and never change this workflow's outcome.
 
 Emit the final line:
 
-> `VDD Multi-Adversarial complete: Logic ✓ Security ✓ Performance ✓ (iterations: L=<Nl>, S=<Ns>, P=<Np>; verdict: <PASS|FAIL>)`
+> `VDD Multi-Adversarial complete: Logic ✓ Security ✓ Performance ✓ (iterations: L=<Nl>, S=<Ns>, P=<Np>; verdict: <PASS|FAIL|UNVERIFIED (reason)>)`
 
-**Verdict** = FAIL iff any finding in the final merged report has severity ≥ `--fail-on` threshold. Default `--fail-on=none` → verdict always PASS.
+**Verdict** = FAIL iff any finding in the final merged report has severity ≥ `--fail-on` threshold. Otherwise it is UNVERIFIED if Step 1.0b recorded no pass for a round whose findings this report holds, and PASS in every other case. Default `--fail-on=none` → the verdict is never FAIL.
 
 If `--output` was set, mention the path in the termination line as well.
 

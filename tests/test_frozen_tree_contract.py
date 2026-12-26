@@ -21,6 +21,7 @@ tomorrow is in none of them and fails here.
 
 import json
 import re
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -116,7 +117,8 @@ QUOTE_MARKER = re.compile(r"quote (?:the|this|that|it)?\s*(?:supplied\s+|given\s
 #: 600-second turn.
 HASH_COMMANDS = re.compile(
     r"\b(?:shasum|sha256sum|sha1sum|md5sum|openssl\s+dgst"
-    r"|git\s+rev-parse|git\s+hash-object|git\s+diff\b[^\n]*\|)", re.IGNORECASE)
+    r"|tree_fingerprint\.py|git\s+rev-parse|git\s+hash-object|git\s+diff\b[^\n]*\|)",
+    re.IGNORECASE)
 
 
 def _is_scanned(path: Path) -> bool:
@@ -138,7 +140,7 @@ def _carriers() -> set:
             if not path.is_file() or not _is_scanned(path):
                 continue
             if CONTRACT_TOKEN in path.read_text(encoding="utf-8", errors="replace"):
-                found.add(str(path.relative_to(PROJECT_ROOT)))
+                found.add(path.relative_to(PROJECT_ROOT).as_posix())
     return found
 
 
@@ -198,6 +200,70 @@ class TestRoleQuotesFingerprint(unittest.TestCase):
             [], without,
             "manifest critics whose `evidence` field omits the quote instruction — "
             "regenerating would strip it from their wrappers: " + ", ".join(without))
+
+
+class TestCodexCriticPermissions(unittest.TestCase):
+    def test_roles_leave_permissions_to_the_parent_and_request_no_edits(self):
+        for rel in ROLE_SITES:
+            if not rel.startswith(".codex/"):
+                continue
+            with self.subTest(role=rel):
+                path = PROJECT_ROOT / rel
+                role = tomllib.loads(path.read_text(encoding="utf-8"))
+                self.assertNotIn("sandbox_mode", role)
+                self.assertNotIn("approval_policy", role)
+                self.assertEqual(path.stem, role["name"])
+                instructions = role["developer_instructions"]
+                self.assertIn("Do not edit files", instructions)
+                self.assertNotIn("You are read-only", instructions)
+                self.assertNotIn("you cannot compute", instructions)
+
+
+class TestFingerprintOutcomes(unittest.TestCase):
+    """A mismatch and a missing value are two cases with two outcomes.
+
+    A missing value does not go away on a new round: outside a repository every brief says
+    ``NOT COMPUTED``. A rule that restarts the round for it never ends, because
+    ``--max-iterations`` is unbounded by default.
+    """
+
+    SITES = {
+        ".agent/skills/skill-parallel-orchestration/SKILL.md":
+            ("#### 2.4.1 The freeze rule and the fingerprint", "**Teammate half:**"),
+        ".agent/workflows/vdd-multi.md":
+            ("**Step 1.0b", "**Step 1.1"),
+    }
+
+    @staticmethod
+    def _section(rel, start, end):
+        text = (PROJECT_ROOT / rel).read_text(encoding="utf-8")
+        body = text[text.index(start):]
+        return " ".join(body[:body.index(end)].split())
+
+    def test_a_mismatch_restarts_the_round_or_records_no_pass(self):
+        for rel, bounds in self.SITES.items():
+            with self.subTest(site=rel):
+                self.assertIn(
+                    "Start a fresh round on the frozen tree, or name the mismatch in the "
+                    "report and record no pass.", self._section(rel, *bounds))
+
+    def test_a_missing_value_reports_unverified_findings_without_a_restart(self):
+        for rel, bounds in self.SITES.items():
+            with self.subTest(site=rel):
+                section = self._section(rel, *bounds)
+                self.assertIn("A missing or unavailable value leaves the round unverified.",
+                              section.replace("**", ""))
+                self.assertIn(
+                    "Report the findings marked as unverified, with the reason, and record no "
+                    "pass. Do not restart the round for this reason alone", section)
+                self.assertNotIn("Withhold the round's findings", section)
+
+    def test_no_pass_has_a_verdict_and_its_consumer_does_not_rerun_it(self):
+        multi = self._section(".agent/workflows/vdd-multi.md", "## Termination", "\n---\n")
+        self.assertIn("verdict: <PASS|FAIL|UNVERIFIED (reason)>", multi)
+        gate = self._section(".agent/workflows/full-robust.md",
+                             "2. **Coverage gate", "3. **Security audit**")
+        self.assertIn("On UNVERIFIED", gate)
 
 
 class TestPartitionIsComplete(unittest.TestCase):

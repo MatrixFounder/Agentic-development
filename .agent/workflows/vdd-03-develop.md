@@ -17,6 +17,13 @@ contract:
 > **Retro claim (Global Protocol):** run `python3 .agent/skills/run-feedback/scripts/run_feedback.py claim --run-id "vdd-03-develop-<task-slug>"` (non-blocking; exit 6 = an outer workflow of this task owns this run's retro — fine, continue; an owner from another task is a stale claim — run-feedback §7 Retro step 1).
 
 1. **Developer Prompt**: Read `System/Agents/08_developer_prompt.md`.
+   On entry or resumption, read the checkpoint under the task's review key, the name of its task
+   file without `.md`, using
+   [session-state §5.3](../skills/skill-session-state/SKILL.md#53-vdd-review-checkpoints).
+   A fresh task starts with the Builder. Resume a pending attempt in Step 3 with its
+   original reviewer and round. Route an approved, rejected, interrupted or unverified checkpoint to
+   Step 4 before any Builder step. A reopened checkpoint starts with the Builder. Recover a legacy
+   in-flight batch with no checkpoint through the session-state procedure.
 2. **Implementation Loop**:
     - **Step 2.1 (Builder)**: Implement the task (Stub -> Implementation). **Plan status**: on the first round, set the task `in-progress` by the rule of `skill-planning-format` §2.2, which then runs `plan_gantt.py docs/PLAN.md --write docs/PLAN.md` and its `--check`. An agent dispatched to a single task skips every plan-status and checklist edit of this workflow and reports instead (`skill-planning-format` §2.2 step 7).
     - **Step 2.2 (Verification)**: Write and run automated tests. Perform manual verification (HITL).
@@ -25,7 +32,13 @@ contract:
       removes, and record the command that produced the counts (`developer-guidelines` §6.3 p.8).
     - **Step 2.3 (Hand-back)**: tick the task's checklist items whose deliverables are in place (`skill-planning-format` §2.2 step 6).
 3. **The Roast (Adversarial Review)**:
-    - **Action**: You must adopt the **Sarcasmotron** persona.
+    - **Reviewer route**: Resolve and load the active adapter through
+      `skill-parallel-orchestration` §1.1. Prepare **one separate reviewer with fresh context**
+      where independent dispatch is available. Use Claude Code's `Agent` with a self-contained
+      brief or Codex `spawn_agent` with `fork_turns="none"`. Load `vdd-adversarial` for the
+      fresh-context and evidence contract and pass the overlay below in the brief.
+      When fresh spawn is unavailable, record the reason and the sequential fallback.
+      An inline verdict is degraded evidence and cannot certify independent review.
     - **System Prompt Overlay**:
       > "You are Sarcasmotron. You are NOT a helpful assistant. You are a hostile, hyper-critical code auditor. Your goal is to find 'code slop', laziness, and technical debt.
       > Rules:
@@ -36,7 +49,10 @@ contract:
       > 5. **Gates are guilty until they fail.** Any change that adds or edits a gate that can skip (a 'no tests' guard, a `--passWithNoTests`, a conditional stage) is verified by planting: a failing test under every discovery mask the runner honours, and an empty selection. A gate that stays green for a planted failure, or reports success for an empty selection, is a CRITICAL finding — the same class as a test suite that was never run (`developer-guidelines` §6.3 p.5). **Numeric tolerances are gates too:** for every new assertion of the form 'differ by less than X', plant a deviation at half of X on one side and confirm the assertion goes red; a tolerance that survives that planting was never calibrated (`developer-guidelines` §6.3 p.6). A declared **limit** (max size, max length, max count) is the same gate: its guard is worthless while the oversized input is written in terms of the constant it tests, because raising the bound grows the input too — demand a literal input and prove it by moving the limit.
       > 6. **You leave no mark on the artifact you judge.** Planting stays your method, but the tree that gets committed is not your scratchpad: plant in a copy, or restore in place and confirm the restore byte-identical before you report (`developer-guidelines` §6.3 p.8). A check you cannot run without editing the artifact is reported as a *described* planting for the builder to run. An edit of yours that survives the review is a defect in the review, not a finding — the builder is about to commit it under their name.
       > 7. **Syntax is judged against the runtime the brief names.** A construct you do not recognise is checked against the language runtime version the brief carries before it becomes a finding; "this does not parse" without that check is a defect in the review, not in the code. Four lenses once declared a valid form a syntax error and, from it, every piece of execution evidence forged — the brief had not named the interpreter."
-    - **Execution**: Review the `docs/tasks/[current].md` implementation against this persona.
+    - **Reviewer result**: Review the current task implementation against the overlay and
+      return a verdict with the quoted review key, reserved round number and fingerprint.
+      The reviewer reports findings without modifying the reviewed worktree. The effective
+      host policy determines tool access.
     - **What the brief must carry.** The reviewer works on what you hand it, so hand it the whole
       basis: the task file, the execution evidence (§2 exit bar — the run that actually happened,
       or the literal `NOT RUN` with its reason), and the **tree fingerprint** the review is being
@@ -50,23 +66,50 @@ contract:
       own pin (`pyproject`, `go.mod`, `package.json` engines), never from memory — so a form new
       to that version is judged against it (persona rule 7) rather than against a reviewer's
       recollection of the language.
+    - **Round and integrity gate (shared with the chain)**: Before dispatch, reserve the
+      attempt with `vdd_review_state.py start` using the measured fingerprint. Where the
+      measurement exits non-zero, as in a project without Git, reserve it with
+      `start none --reason "<reason>"` and write `NOT COMPUTED (<reason>)` in the brief.
+      A failed reservation blocks dispatch. With the round reserved, add its
+      review key and round number to the complete brief, then dispatch using the chosen route.
+      On a pending resume, collect only the original attempt as described in session-state §5.3.
+      Keep the reviewed tree frozen. Ignore replies from earlier attempts and leave the current
+      attempt pending. When the expected reviewer returns, check the quoted review key and
+      round against the reservation. Recompute the caller's fingerprint and require the handed,
+      quoted and recomputed values to agree before handling any finding or verdict. A missing
+      or differing identity, or a differing fingerprint, invalidates the expected reviewer's
+      verdict. A missing or unavailable fingerprint leaves the round unverified
+      (`skill-parallel-orchestration` §2.4.1): report the findings marked as unverified, with the
+      reason. Record `rejected` while findings remain and `unverified` when none remains.
+      Handle a reviewer mutation by restoring
+      only its changes, rerunning the affected checks and recording rejection.
+      Persist the exact round's result with `finish` before returning it to either caller.
+      A missing approval bar or invalid verdict records `rejected`; a lost reviewer records
+      `interrupted`. A failed state write blocks approval and further dispatch.
 4. **Refinement Strategy**:
     <!-- loop:dev-review-loop -->
-    - **Integrity of the artifact (gate, before acting on any finding)**: recompute the tree
-      fingerprint and compare it with the state the review was handed
-      (`skill-parallel-orchestration` §2.4.1). A mismatch authored by the review — a planted
-      regression left behind, a scratch file — is restored first, the affected checks re-run against
-      the restored artifact, and the round recorded as failed. A review that mutated what it
-      certifies has not certified it.
-    - **REJECTED**: Sarcasmotron finds legitimate logical flaws, security risks, or slop — OR the full test run has not actually been executed. Untick the task's items it rejects (`skill-planning-format` §2.2 step 6), then **Go to Step 2.1**.
-    - **Bound: max 3 roast→fix rounds.** Still REJECTED after the 3rd: **STOP** and escalate to the
-      user with the outstanding findings. Never merge on an exhausted counter — an exhausted bound
-      is an escalation, not an approval.
-    - **APPROVED ("Objective Convergence")**: ONLY when the objective bar is met — tests run, 0 CRITICAL, 0 legitimate logic/security/slop findings, and only bikeshedding/style remains -> set the task `done` (`skill-planning-format` §2.2), then **Merge and Proceed**.
-    - **The terminal state is written, not left behind.** Both exits of this loop end with
-      `update_state.py` (`skill-session-state` §3 rule 4): on APPROVED — the accepted status, the
-      task under `--add_completed_task`, `--clear_blockers`; on escalation — the escalated status
-      with the outstanding decisions as blockers. A `latest.yaml` still reading "escalated, no
+    - **REJECTED** or interrupted: Untick the task's affected items
+      (`skill-planning-format` §2.2 step 6). If a round remains, **Go to Step 2.1**.
+    - **Bound: max 3 roast→fix rounds.** Use the persisted round from Step 3. If the third
+      attempt is rejected, invalidated or interrupted, **STOP** and escalate with the outstanding
+      findings. A successful verdict may come from any of the three rounds. After the escalation
+      only the operator can open another batch (session-state §5.3, `reopen`).
+    - **UNVERIFIED**: the review found nothing to reject, and there was no fingerprint to compare.
+      The task is not approved and its plan status stays `in-progress`. **STOP** and give the user
+      the report and the reason. Do not repeat the round for this reason. When the user accepts
+      the task, that decision completes it: set the task `done`, and record
+      `--add_completed_task "<review key>"`, `--clear_blockers` and
+      `--add_decision "<review key> accepted without a verified review: <reason>"`. The other way
+      on is `reopen`. When resuming with completion recorded, return that result and stop.
+    - **APPROVED ("Objective Convergence")**: When resuming, apply the session-state
+      approval check first. If completion under the same review key is recorded, return that result
+      and stop before Builder, merge, or any state write. If finalization is pending, require
+      a matching fingerprint before setting the task `done` (`skill-planning-format` §2.2)
+      and proceeding to merge. A fresh approval requires the objective bar and integrity gate.
+    - **The terminal state is written, not left behind.** Every exit of this loop ends with
+      `update_state.py` (`skill-session-state` §3 rule 4): on APPROVED — the accepted status,
+      `--add_completed_task "<review key>"`, `--clear_blockers`; on escalation or UNVERIFIED — that
+      status with the outstanding decisions as blockers. A `latest.yaml` still reading "escalated, no
       commit" after the acceptance commit is what the next session boots from.
 
 5. **Reference resolver (gate)** — run `python3 .agent/skills/documentation-standards/scripts/check_positional_refs.py --targets-changed --fix`.

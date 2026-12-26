@@ -38,7 +38,7 @@ The Skills System separates **"Who"** (Agent Persona) from **"What"** (Capabilit
 | **`artifact-management`** | Rules for managing `.AGENTS.md` (local memory) and global artifacts (`TASK.md`, `PLAN.md`, `ARCHITECTURE.md`, `KNOWN_ISSUES.md`). Owns lifecycle/ownership; delegates each artifact's format to a per-artifact skill (`known-issues-format`, `architecture-format-core`). | All Workflows | All Agents |
 | **`skill-archive-task`** | Complete protocol for archiving TASK.md **and PLAN.md (lockstep)** with ID generation, and for re-targeting the links into their slots (Step 8). Single source of truth for archiving. | `01-start-feature`, All | Analyst, Orchestrator |
 | **`skill-safe-commands`** | Centralized list of commands safe for auto-execution without user approval. | All | All Agents |
-| **`skill-session-state`** | Persist and restore session state (Mode, Task, Summary) to recovery from checks/resets. <br> **[Guide: Session Context Management](SESSION_CONTEXT_GUIDE.md)** | All | All Agents |
+| **`skill-session-state`** | Persist and restore session state and VDD review checkpoints. <br> **[Guide: Session Context Management](SESSION_CONTEXT_GUIDE.md)** | All | All Agents |
 | **`skill-phase-context`** | Skill loading tiers: TIER 0 (always), TIER 1 (phase-triggered), TIER 2 (extended). Defines when to load which skills. | All | Orchestrator |
 | **`skill-orchestrator-patterns`** | Stage Cycle pattern and dispatch table for Orchestrator compression. Defines Init→Review→Revision flow. | All | Orchestrator |
 | **`skill-update-memory`** | Sync/Bootstrap `.AGENTS.md` for source-code folders (diff mode by default, bootstrap mode optional). | `04-update-docs`, Code Review | Developer, Code Reviewer |
@@ -50,7 +50,7 @@ The Skills System separates **"Who"** (Agent Persona) from **"What"** (Capabilit
 | **`skill-creator`** | Guidelines for creating new Agent Skills. Based on [Anthropic](https://github.com/anthropics/skills/blob/main/skills/skill-creator/SKILL.md) & [Antigravity](https://antigravity.google/docs/skills) standards. | Manual, `04-update-docs` | Developer, Architect |
 | **`skill-enhancer`** | Meta-skill for auditing and upgrading other skills to Gold Standard (TDD, CSO, Anti-Rationalization). Uses `analyze_gaps.py`. | Manual | Developer, Architect |
 | **`light-mode`** | Fast-track guidelines for trivial tasks (typos, UI tweaks). Skips Architect/Planner. (Tier 2) | `light`, `light-01-start-feature` | Analyst, Developer, Code Reviewer |
-| **`skill-parallel-orchestration`** | Use when decomposing tasks into parallel sub-tasks or spawning sub-agents. Mock Runner for POC. (Tier 2) | Manual, Orchestrator | Orchestrator |
+| **`skill-parallel-orchestration`** | Select the active runtime adapter, dispatch fresh reviewers and freeze reviewed artifacts. Codex critics inherit the parent sandbox and approval policy. (Tier 2) | Manual, VDD review workflows | Orchestrator |
 
 ### Engineering Standards
 | Skill | Description | Used By in Workflows | Used By Agents |

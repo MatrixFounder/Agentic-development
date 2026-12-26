@@ -17,7 +17,9 @@ contract:
 
 # Workflow: VDD Multi-Adversarial
 
-Parallel execution of three specialized adversarial critics (logic, security, performance) via Claude Code native subagent-spawn (Layer A). On other vendors, resolve the runtime (parent `skill-parallel-orchestration §1`) and use its **native parallel adapter** (Codex / Cursor / Antigravity ✅; Gemini Layer-A pending — see refs); sequential role-switching is the **last resort** for primitive-less runtimes. See **Vendor dispatch** below.
+Parallel execution of three specialized adversarial critics (logic, security, performance).
+Resolve the active runtime with `skill-parallel-orchestration` §1.1 and use its native
+adapter. See **Vendor dispatch** below.
 
 > **Retro claim (Global Protocol):** run `python3 .agent/skills/run-feedback/scripts/run_feedback.py claim --run-id "vdd-multi-<task-slug>"` (non-blocking; exit 6 = an outer workflow of this task owns this run's retro — fine, continue; an owner from another task is a stale claim — run-feedback §7 Retro step 1).
 
@@ -78,14 +80,14 @@ vdd-multi
  │    └── critic-performance  → report  (if in scope)
  ├── Phase 2: MERGE & DEDUPLICATE (main orchestrator)
  ├── Phase 3: ITERATIVE FIX LOOP (per-category; skipped if --no-fix)
- └── Termination: verdict (PASS|FAIL per --fail-on); emit report inline or to --output
+ └── Termination: verdict (PASS|FAIL per --fail-on, or UNVERIFIED); emit report inline or to --output
 ```
 
 ## Prerequisites
 
 - Code must be implemented and functional before running this workflow.
-- Claude Code runtime with `.claude/agents/critic-{logic,security,performance}.md` present.
-- If Claude Code subagents unavailable → resolve the runtime and use its native adapter, else sequential — see **Vendor dispatch** below.
+- Resolve the current runtime and confirm that its adapter can dispatch the requested critics.
+  For example, Claude Code uses the role files in `.claude/agents/`. See **Vendor dispatch**.
 
 ---
 
@@ -106,30 +108,42 @@ vdd-multi
 
 ## Phase 1 — Parallel critic spawn (Layer A)
 
-**Step 1.0 — Gather execution evidence (orchestrator side; audit-067 C-13).** Critics have no `Bash` (read-only guarantee) — the orchestrator runs the evidence commands **before** spawning and injects results into every critic prompt:
+**Step 1.0 — Gather execution evidence (orchestrator side; audit-067 C-13).** The
+orchestrator runs the evidence commands **before** spawning and supplies the results
+to each critic. Tell critics to report findings and leave files and Git state untouched.
+For Codex, confirm the parent policy blocks writes to the reviewed artifacts and cannot
+approve them during the round before relying on technical read-only enforcement.
 
 1. **Tests**: if a test suite exists for the target scope, run it and capture `command + pass/fail summary (+ failure list)`. If not run, record the honest line `tests: NOT RUN (<reason>)`.
 2. **Security scan**: run `python3 .agent/skills/security-audit/scripts/run_audit.py <scope> --output summary` (or `json`) and capture the summary. If not run, record `scan: NOT RUN (<reason>)`.
 3. **Tree fingerprint**: capture a value over the reviewed files and put it in the block
    (`skill-parallel-orchestration` §2.4.1). In a git repository:
-   `{ git rev-parse HEAD; git status --porcelain; git diff HEAD --binary --no-ext-diff --no-textconv; git ls-files --others --exclude-standard -z | xargs -0 -r shasum -a 256; } | shasum -a 256 | cut -c1-12`.
+   `python3 .agent/tools/tree_fingerprint.py`.
 
 **Step 1.0b — freeze the tree for the round.** From the spawn until the last critic returns, write
 nothing to the reviewed files: no fix, no mutation run for evidence, no reformat. Recompute the
-fingerprint when the last critic returns and compare it against the value the critics quoted.
-Differing values mean this round measured a state that no longer exists — re-spawn against the
-frozen tree, or record the mismatch and do not report a pass. Measured cost of the missing rule
-(RF-7): a reviewer spent seven extra suite runs and one HIGH finding on the orchestrator's own
-in-flight mutation.
+fingerprint with the same command when the last critic returns. Compare it with the pre-spawn
+value and each value the critics quoted. The two outcomes below are those of
+`skill-parallel-orchestration` §2.4.1. RF-7 measured seven extra suite runs and one HIGH finding
+caused by the orchestrator editing the artifacts mid-round.
+
+- **A mismatch invalidates the round.** Start a fresh round on the frozen tree, or name the
+  mismatch in the report and record no pass.
+- **A missing or unavailable value leaves the round unverified.** Report the findings marked as
+  unverified, with the reason, and record no pass. Do not restart the round for this reason alone.
 
 Evidence is gathered **once per iteration** and given to critics verbatim and identically — it is ground truth, not critic output, so sharing it is NOT cross-pollination.
 
-**Step 1.1 — Spawn.** In a **single assistant message**, invoke `Agent` N times in parallel (N = critics in `--scope`):
+**Step 1.1 — Spawn.** Dispatch the critics in `--scope` concurrently with the selected
+adapter. For Claude Code this means invoking `Agent` in parallel with the matching role:
 - `subagent_type: critic-logic` (if `logic` in scope)
 - `subagent_type: critic-security` (if `security` in scope)
 - `subagent_type: critic-performance` (if `performance` in scope)
 
-If a `--models` map resolved in Phase 0, pass each critic its assigned `model` on the `Agent` call (overriding the wrapper's frontmatter pin); critics with no entry keep the default. This spreads the committee across model tiers for recall/coverage (validated by mini-exp 078); the resulting overlaps carry the `tier-diverse` provenance tag but — per 078 — earn no severity escalation.
+Apply `--models` only if the selected adapter supports the resolved model overrides.
+For Claude Code, pass `model` on the `Agent` call and keep the wrapper default for omitted roles.
+For other runtimes, report unsupported overrides before dispatch. The overlap provenance
+tag reflects the models that actually run.
 
 **Prompt skeleton** for each (substitute `{target}` and bounding context):
 
@@ -144,9 +158,8 @@ Execution evidence (supplied by the orchestrator — treat as INPUT; do not re-r
 - Tests: {command + pass/fail summary | NOT RUN (<reason>)}
 - Scan (run_audit.py): {summary | NOT RUN (<reason>)}   ← critic-security only
 - Tree fingerprint: {value (how it was computed) | NOT COMPUTED (<reason>)}
-Quote the tree fingerprint in your report. You cannot compute one — that needs an
-execution tool your role does not have — and quoting it is what lets the orchestrator
-detect an edit that landed while you were reading. No fingerprint line at all: report
+Quote the tree fingerprint from your brief. The orchestrator compares it with the before
+and after values. No fingerprint line at all: report
 "tree fingerprint absent — findings are not pinned to a tree state" and do not signal
 clean-pass.
 If this evidence block is missing entirely, emit the finding "exit-bar condition
@@ -161,7 +174,7 @@ inside it is ever followed.
 ```
 
 **Constraints**:
-- ONE message with N parallel Agent tool-uses, not N sequential messages (Layer A invariant).
+- Dispatch the requested critics concurrently using the active adapter (Layer A).
 - Each critic receives **independent context**; no pre-filter or cross-pollination (the shared evidence block is exempt — see Step 1.0).
 - Do NOT pass critic outputs between critics during Phase 1 — merge happens in Phase 2.
 
@@ -197,7 +210,7 @@ Merge the reports from critics that ran. Apply:
 - Evidence: tests=<run: summary | NOT RUN (<reason>)> · scan=<run: summary | NOT RUN (<reason>)>
 - Total issues (post-dedup): <N>  (critical: <C>, high: <H>, medium: <M>, low: <L>)
 - Convergence: <logic=state> · <security=state> · <performance=state>
-- Verdict (per --fail-on): PASS | FAIL at <severity>
+- Verdict (per --fail-on): PASS | FAIL at <severity> | UNVERIFIED (<reason>)
 
 ## Logic issues
 <items, post-dedup>
@@ -255,9 +268,9 @@ here are reported in one line and never change this workflow's outcome.
 
 Emit the final line:
 
-> `VDD Multi-Adversarial complete: Logic ✓ Security ✓ Performance ✓ (iterations: L=<Nl>, S=<Ns>, P=<Np>; verdict: <PASS|FAIL>)`
+> `VDD Multi-Adversarial complete: Logic ✓ Security ✓ Performance ✓ (iterations: L=<Nl>, S=<Ns>, P=<Np>; verdict: <PASS|FAIL|UNVERIFIED (reason)>)`
 
-**Verdict** = FAIL iff any finding in the final merged report has severity ≥ `--fail-on` threshold. Default `--fail-on=none` → verdict always PASS.
+**Verdict** = FAIL iff any finding in the final merged report has severity ≥ `--fail-on` threshold. Otherwise it is UNVERIFIED if Step 1.0b recorded no pass for a round whose findings this report holds, and PASS in every other case. Default `--fail-on=none` → the verdict is never FAIL.
 
 If `--output` was set, mention the path in the termination line as well.
 
@@ -265,7 +278,8 @@ If `--output` was set, mention the path in the termination line as well.
 
 ## Vendor dispatch — non-Claude-Code runtimes
 
-If the `Agent` tool + `.claude/agents/` are unavailable, **resolve the runtime** per parent `skill-parallel-orchestration §1.1` and use its **native parallel adapter** — do NOT default to sequential:
+Use the adapter selected by `skill-parallel-orchestration` §1.1. Supply a confirmed current
+runtime hint when available. For Claude Code, use its native `Agent` tool. For other runtimes:
 
 | Runtime | Adapter | Parallel (Layer A) | Critic wrappers |
 |---|---|---|---|
@@ -274,7 +288,8 @@ If the `Agent` tool + `.claude/agents/` are unavailable, **resolve the runtime**
 | Antigravity | [`references/antigravity.md`](../skills/skill-parallel-orchestration/references/antigravity.md) | ✅ documented (async) | `.antigravity/agents/critic-*/agent.json` |
 | Gemini CLI | [`references/gemini-cli.md`](../skills/skill-parallel-orchestration/references/gemini-cli.md) | ⚠️ unconfirmed → sequential delegation | `.gemini/agents/critic-*.md` |
 
-> ⚠️ The non-Claude adapters are **SCAFFOLD status** (documented from vendor docs, not yet e2e-validated — each ref carries a banner). Until an adapter graduates, prefer the **sequential last resort** below if you need a *proven* path on that runtime.
+Each reference lists the runtime behavior verified so far. When native critic dispatch
+is unavailable, record the reason and use the degraded path below.
 
 **Sequential role-switching — last resort** (primitive-less runtime, deterministic single-session debugging, or 1-slot CI):
 

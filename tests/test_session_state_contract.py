@@ -24,9 +24,15 @@ TC-C1 to TC-C7 of TASK 127 §5, with TC-C4, TC-C5 and TC-C8 of TASK 128 §5 and 
   §1 quotes the stderr line of the dropped keys as the script writes it and the rule to report
   them (``TC-B1``, TASK 138).
 """
+import json
+import os
 import re
+import subprocess
+import sys
 import unittest
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / ".agent" / "skills" / "skill-session-state" / "SKILL.md"
@@ -235,6 +241,308 @@ class RulesTestCase(unittest.TestCase):
             self.assertNotIn("(flock+fsync", text, name)
         self.assertIn("[^a-zA-Z0-9]", reference)
         self.assertIn("first line that carries `cwd`", reference)
+
+
+VDD_TOOL = ROOT / ".agent" / "tools" / "vdd_review_state.py"
+SESSION_UPDATER = ROOT / ".agent" / "skills" / "skill-session-state" / "scripts" / "update_state.py"
+FIRST = "123456789abc"
+SECOND = "abcdef123456"
+THIRD = "000000000000"
+
+
+def run_vdd_checkpoint(root, task, *args, ok=True, env=None):
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", str(VDD_TOOL), "--task", task, *args],
+        cwd=root, capture_output=True, text=True, env=env,
+    )
+    if not ok:
+        assert result.returncode == 1, result
+        assert not result.stdout
+        return result.stderr
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def test_resume_reloads_round_and_fingerprint_and_blocks_fourth(tmp_path):
+    (tmp_path / ".git").mkdir()
+    task = "task-149-04-review-gate"
+    assert run_vdd_checkpoint(tmp_path, task, "show") is None
+    assert run_vdd_checkpoint(tmp_path, task, "start", FIRST)["round"] == 1
+    run_vdd_checkpoint(tmp_path, task, "finish", "1", FIRST, "rejected")
+    run_vdd_checkpoint(tmp_path, task, "start", SECOND)
+    # A workflow transition updates latest.yaml before the next runner resumes.
+    for mode in ("vdd-develop", "vdd-develop-all"):
+        subprocess.run(
+            [sys.executable, "-I", "-B", str(SESSION_UPDATER), "--mode", mode, "--task",
+             task, "--status", "review pending", "--summary", "resume fixture"],
+            cwd=tmp_path, capture_output=True, check=True,
+        )
+    child_dir = tmp_path / "nested"
+    child_dir.mkdir()
+    assert run_vdd_checkpoint(child_dir, task, "show") == {
+        "round": 2, "fingerprint": SECOND, "status": "started",
+    }
+    assert "pending" in run_vdd_checkpoint(child_dir, task, "start", THIRD, ok=False)
+    assert "fingerprint" in run_vdd_checkpoint(child_dir, task, "finish", "2", FIRST, "rejected", ok=False)
+    run_vdd_checkpoint(child_dir, task, "finish", "2", SECOND, "interrupted")
+    assert run_vdd_checkpoint(tmp_path, task, "start", THIRD)["round"] == 3
+    assert "pending" in run_vdd_checkpoint(tmp_path, task, "start", THIRD, ok=False) or (
+        run_vdd_checkpoint(tmp_path, task, "show")["round"] == 3
+    )
+    run_vdd_checkpoint(tmp_path, task, "finish", "3", THIRD, "rejected")
+    assert "limit" in run_vdd_checkpoint(tmp_path, task, "start", FIRST, ok=False)
+    assert run_vdd_checkpoint(tmp_path, task, "show") == {
+        "round": 3, "fingerprint": THIRD, "status": "rejected",
+    }
+    assert run_vdd_checkpoint(tmp_path, "task-149-05-unrelated", "start", FIRST)["round"] == 1
+    assert run_vdd_checkpoint(tmp_path, task, "show")["round"] == 3
+
+
+def test_stale_and_duplicate_results_cannot_change_accepted_round(tmp_path):
+    (tmp_path / ".git").mkdir()
+    task = "task-149-06-accepted"
+    run_vdd_checkpoint(tmp_path, task, "start", FIRST)
+    accepted = run_vdd_checkpoint(tmp_path, task, "finish", "1", FIRST, "approved")
+    assert run_vdd_checkpoint(tmp_path, task, "finish", "1", FIRST, "approved") == accepted
+    assert "already" in run_vdd_checkpoint(tmp_path, task, "finish", "1", FIRST, "rejected", ok=False)
+    assert "approved" in run_vdd_checkpoint(tmp_path, task, "start", SECOND, ok=False)
+
+
+def test_same_fingerprint_does_not_accept_a_stale_round(tmp_path):
+    (tmp_path / ".git").mkdir()
+    task = "task-149-07-same-fingerprint"
+    run_vdd_checkpoint(tmp_path, task, "start", FIRST)
+    run_vdd_checkpoint(tmp_path, task, "finish", "1", FIRST, "interrupted")
+    second = run_vdd_checkpoint(tmp_path, task, "start", FIRST)
+    assert "does not match" in run_vdd_checkpoint(
+        tmp_path, task, "finish", "1", FIRST, "approved", ok=False
+    )
+    assert run_vdd_checkpoint(tmp_path, task, "show") == second
+
+
+def test_legacy_recovery_retains_spent_rounds_and_cannot_reset_checkpoint(tmp_path):
+    (tmp_path / ".git").mkdir()
+    task = "task-149-08-legacy-review"
+    recovered = run_vdd_checkpoint(tmp_path, task, "recover", "2", SECOND)
+    assert recovered == {"round": 2, "fingerprint": SECOND, "status": "interrupted"}
+    assert "already" in run_vdd_checkpoint(tmp_path, task, "recover", "1", FIRST, ok=False)
+    assert run_vdd_checkpoint(tmp_path, task, "start", THIRD)["round"] == 3
+    run_vdd_checkpoint(tmp_path, task, "finish", "3", THIRD, "rejected")
+    assert "limit" in run_vdd_checkpoint(tmp_path, task, "start", FIRST, ok=False)
+    run_vdd_checkpoint(tmp_path, "task-149-09-exhausted-legacy", "recover", "3", THIRD)
+    assert "limit" in run_vdd_checkpoint(tmp_path, "task-149-09-exhausted-legacy", "start", FIRST, ok=False)
+
+
+def test_malformed_checkpoint_fails_closed(tmp_path):
+    (tmp_path / ".git").mkdir()
+    task = "task-149-10-broken-checkpoint"
+    run_vdd_checkpoint(tmp_path, task, "start", FIRST)
+    checkpoint = tmp_path / ".agent" / "sessions" / "vdd-review.json"
+    bad_state = {task: {"round": 0, "fingerprint": FIRST, "status": "started"}}
+    checkpoint.write_text(json.dumps(bad_state), encoding="utf-8")
+    assert "invalid" in run_vdd_checkpoint(tmp_path, task, "start", SECOND, ok=False)
+    assert json.loads(checkpoint.read_text(encoding="utf-8")) == bad_state
+
+
+def test_operator_can_reopen_an_exhausted_or_approved_task(tmp_path):
+    (tmp_path / ".git").mkdir()
+    task = "task-149-11-exhausted"
+    for number, value in (("1", FIRST), ("2", SECOND), ("3", THIRD)):
+        run_vdd_checkpoint(tmp_path, task, "start", value)
+        run_vdd_checkpoint(tmp_path, task, "finish", number, value, "rejected")
+    reopened = run_vdd_checkpoint(tmp_path, task, "reopen", "--reason", "operator grants a new batch")
+    assert reopened["status"] == "reopened"
+    assert reopened["reopened"] == [
+        {"round": 3, "status": "rejected", "reason": "operator grants a new batch"},
+    ]
+    # Round numbers continue, so a late reply of an earlier batch matches no reservation.
+    for number, value in (("4", FIRST), ("5", SECOND), ("6", THIRD)):
+        assert run_vdd_checkpoint(tmp_path, task, "start", value)["round"] == int(number)
+        assert "does not match" in run_vdd_checkpoint(
+            tmp_path, task, "finish", "1", value, "approved", ok=False)
+        run_vdd_checkpoint(tmp_path, task, "finish", number, value, "rejected")
+    assert "limit" in run_vdd_checkpoint(tmp_path, task, "start", FIRST, ok=False)
+
+    task = "task-149-12-approved"
+    run_vdd_checkpoint(tmp_path, task, "start", FIRST)
+    run_vdd_checkpoint(tmp_path, task, "finish", "1", FIRST, "approved")
+    run_vdd_checkpoint(tmp_path, task, "reopen", "--reason", "defect found after approval")
+    second = run_vdd_checkpoint(tmp_path, task, "start", SECOND)
+    assert (second["round"], second["status"]) == (2, "started")
+    assert run_vdd_checkpoint(tmp_path, task, "show") == second
+
+
+def test_reopen_refuses_a_task_that_can_still_proceed(tmp_path):
+    (tmp_path / ".git").mkdir()
+    task = "task-149-13-open"
+    assert "no checkpoint" in run_vdd_checkpoint(tmp_path, task, "reopen", "--reason", "x", ok=False)
+    run_vdd_checkpoint(tmp_path, task, "start", FIRST)
+    assert "reopen" in run_vdd_checkpoint(tmp_path, task, "reopen", "--reason", "x", ok=False)
+    run_vdd_checkpoint(tmp_path, task, "finish", "1", FIRST, "rejected")
+    before = run_vdd_checkpoint(tmp_path, task, "show")
+    assert "reopen" in run_vdd_checkpoint(tmp_path, task, "reopen", "--reason", "x", ok=False)
+    run_vdd_checkpoint(tmp_path, task, "start", SECOND)
+    run_vdd_checkpoint(tmp_path, task, "finish", "2", SECOND, "approved")
+    assert "reason" in run_vdd_checkpoint(tmp_path, task, "reopen", "--reason", " ", ok=False)
+    assert run_vdd_checkpoint(tmp_path, task, "show")["status"] == "approved"
+    assert before["status"] == "rejected"
+
+
+def test_a_round_past_the_recorded_batches_is_malformed(tmp_path):
+    (tmp_path / ".git").mkdir()
+    task = "task-149-14-edited-by-hand"
+    run_vdd_checkpoint(tmp_path, task, "start", FIRST)
+    checkpoint = tmp_path / ".agent" / "sessions" / "vdd-review.json"
+    history = [{"round": 1, "status": "approved", "reason": "x"}]
+    for entry in (
+        {"round": 4, "fingerprint": FIRST, "status": "rejected"},
+        {"round": 5, "fingerprint": FIRST, "status": "rejected", "reopened": history},
+        {"round": 1, "fingerprint": FIRST, "status": "reopened"},
+        {"round": 1, "fingerprint": FIRST, "status": "approved", "reopened": history},
+        {"round": 1, "fingerprint": FIRST, "status": "rejected", "reopened": [{"round": True}]},
+        {"round": 1, "fingerprint": FIRST, "status": "rejected", "reopened": "x"},
+    ):
+        checkpoint.write_text(json.dumps({task: entry}), encoding="utf-8")
+        assert "invalid" in run_vdd_checkpoint(tmp_path, task, "show", ok=False), entry
+
+
+def test_a_task_of_a_new_plan_does_not_inherit_an_old_approval(tmp_path):
+    """Plan IDs such as 1.1 repeat; the name of the task file does not."""
+    (tmp_path / ".git").mkdir()
+    old, new = "task-146-01-create-stubs", "task-147-01-create-stubs"
+    run_vdd_checkpoint(tmp_path, old, "start", FIRST)
+    run_vdd_checkpoint(tmp_path, old, "finish", "1", FIRST, "approved")
+    assert run_vdd_checkpoint(tmp_path, new, "show") is None
+    assert run_vdd_checkpoint(tmp_path, new, "start", SECOND)["round"] == 1
+    assert run_vdd_checkpoint(tmp_path, old, "show")["status"] == "approved"
+
+
+@pytest.mark.parametrize("task", [
+    "1.1", "Task 1.1", "146.1", "146-01", "task-146-01", "task-146-05a", "task-1.1-stubs",
+    "task-146-01-create-stubs.md", "docs/tasks/task-146-01-create-stubs", "create-stubs", " ",
+])
+def test_every_other_form_of_the_key_is_refused(tmp_path, task):
+    (tmp_path / ".git").mkdir()
+    error = run_vdd_checkpoint(tmp_path, task, "start", FIRST, ok=False)
+    assert "task-146-01-audit-docs" in error
+    assert not (tmp_path / ".agent" / "sessions" / "vdd-review.json").exists()
+
+
+@pytest.mark.parametrize("task", [
+    "task-146-audit-docs", "task-146-05a-audit-docs", "task-005-1-usage-ddl", "task-012-3d-viewer",
+])
+def test_the_name_of_a_task_file_is_a_key(tmp_path, task):
+    (tmp_path / ".git").mkdir()
+    assert run_vdd_checkpoint(tmp_path, task, "start", FIRST)["round"] == 1
+
+
+def test_a_round_without_a_fingerprint_is_recorded_and_never_approved(tmp_path):
+    """No `.git` here: the project has nothing to measure."""
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+    task = "task-150-01-no-git"
+
+    def review(*args, ok=True):
+        return run_vdd_checkpoint(tmp_path, task, *args, ok=ok, env=env)
+
+    assert "reason" in review("start", "none", ok=False)
+    started = review("start", "none", "--reason", "not a git repository")
+    assert started == {"round": 1, "fingerprint": "none", "status": "started",
+                       "reason": "not a git repository"}
+    assert "cannot be approved" in review("finish", "1", "none", "approved", ok=False)
+    assert "does not match" in review("finish", "1", FIRST, "approved", ok=False)
+    review("finish", "1", "none", "rejected")
+    review("start", "none", "--reason", "not a git repository")
+    unverified = review("finish", "2", "none", "unverified")
+    assert (unverified["status"], unverified["reason"]) == ("unverified", "not a git repository")
+    # The same reason holds in the next round, so only the operator opens one.
+    assert "operator" in review("start", "none", "--reason", "again", ok=False)
+    reopened = review("reopen", "--reason", "the project has git now")
+    assert reopened["reopened"] == [
+        {"round": 2, "status": "unverified", "reason": "the project has git now"}]
+    assert "reason" not in reopened
+    assert review("start", FIRST) == {"round": 3, "fingerprint": FIRST, "status": "started",
+                                      "reopened": reopened["reopened"]}
+    assert review("finish", "3", FIRST, "approved")["status"] == "approved"
+
+
+def test_a_value_lost_during_the_round_is_unverified_with_a_reason(tmp_path):
+    (tmp_path / ".git").mkdir()
+    task = "task-150-02-lost-value"
+    run_vdd_checkpoint(tmp_path, task, "start", FIRST)
+    assert "reason" in run_vdd_checkpoint(
+        tmp_path, task, "finish", "1", FIRST, "unverified", ok=False)
+    entry = run_vdd_checkpoint(tmp_path, task, "finish", "1", FIRST, "unverified",
+                               "--reason", "the reviewer quoted no value")
+    assert (entry["status"], entry["reason"]) == ("unverified", "the reviewer quoted no value")
+
+
+def test_an_edited_approval_without_a_fingerprint_is_malformed(tmp_path):
+    (tmp_path / ".git").mkdir()
+    task = "task-150-03-edited"
+    run_vdd_checkpoint(tmp_path, task, "start", FIRST)
+    checkpoint = tmp_path / ".agent" / "sessions" / "vdd-review.json"
+    for entry in (
+        {"round": 1, "fingerprint": "none", "status": "approved", "reason": "x"},
+        {"round": 1, "fingerprint": "none", "status": "started"},
+        {"round": 1, "fingerprint": FIRST, "status": "unverified"},
+    ):
+        checkpoint.write_text(json.dumps({task: entry}), encoding="utf-8")
+        assert "invalid" in run_vdd_checkpoint(tmp_path, task, "show", ok=False), entry
+
+
+def test_the_documents_use_one_key_and_name_the_unverified_path():
+    """The plan writes 146.1 and the file name writes 146-01, so every site names the file."""
+    flat = {rel: " ".join(read(ROOT / rel).split()) for rel in (
+        ".agent/skills/skill-session-state/SKILL.md",
+        ".agent/skills/skill-planning-format/SKILL.md",
+        ".agent/workflows/vdd-03-develop.md",
+        ".agent/workflows/vdd-05-run-full-task.md",
+        ".agent/skills/skill-parallel-orchestration/references/codex-cli.md",
+    )}
+    for rel, text in flat.items():
+        assert "review key" in text, rel
+        assert "canonical task ID" not in text and "canonical ID" not in text, rel
+    state = flat[".agent/skills/skill-session-state/SKILL.md"]
+    assert "the name of its file under `docs/tasks/` without `.md`" in state
+    single = flat[".agent/workflows/vdd-03-develop.md"]
+    chain = flat[".agent/workflows/vdd-05-run-full-task.md"]
+    assert '`start none --reason "<reason>"`' in single
+    for text in (single, chain):
+        assert "**UNVERIFIED**" in text
+        assert "--add_completed_task \"<review key>\"" in text
+
+
+def test_the_plan_example_names_its_task_files_by_the_task_id():
+    folder = ROOT / ".agent" / "skills" / "skill-planning-format" / "examples"
+    text = read(folder / "PLAN_EXAMPLE.md")
+    records = re.findall(r"\*\*Task (\d+)\.(\d+)\*\*.*?`docs/tasks/task-(\d+)-(\d+)-[a-z0-9-]+\.md`",
+                         text, re.S)
+    assert len(records) == 3
+    assert {record[0] for record in records} == {records[0][0]}
+    for plan_id, number, file_id, sub_id in records:
+        assert (plan_id.zfill(3), number.zfill(2)) == (file_id, sub_id)
+
+
+def test_single_and_chain_route_through_the_pre_verdict_gate():
+    workflows = ROOT / ".agent" / "workflows"
+    single = (workflows / "vdd-03-develop.md").read_text(encoding="utf-8")
+    review = single.split("3. **The Roast", 1)[1].split("4. **Refinement Strategy**", 1)[0]
+    chain = (workflows / "vdd-05-run-full-task.md").read_text(encoding="utf-8")
+    assert '`fork_turns="none"`' in review
+    assert "`vdd_review_state.py start`" in review
+    assert "return a verdict with the quoted review key, reserved round number and fingerprint" in review
+    assert "round against the reservation" in review
+    assert "quoted and recomputed values to agree" in review
+    assert "Persist the exact round's result with `finish` before returning it" in review
+    assert "vdd-03-develop.md` Step 3" in chain
+    assert "Consume only the verdict persisted by that step" in chain
+    assert "Read the same task's review checkpoint before Step A." in chain
+    assert "Step 4 before any Builder step" in single
+    assert "and stop before Builder, merge, or any state write" in single
+    assert "return the recorded result without replaying finalization or writing state" in read(SKILL)
+    assert "pause for operator reconciliation" in read(SKILL)
+    assert "Reopen only on the operator's explicit decision" in read(SKILL)
+    assert "A reopened checkpoint starts with the Builder" in single
 
 
 if __name__ == "__main__":

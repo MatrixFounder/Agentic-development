@@ -76,6 +76,8 @@ explicit escalation path — never loop silently, never proceed past an undefine
      finding, citing the report), execute `.agent/workflows/03-develop-single-task.md`
      (alias: `/develop`) with that task file as its input, then re-run the coverage gate
      **once** (max 1); still FAIL → STOP and escalate the remaining findings to the user.
+     On UNVERIFIED: the gate is not met. STOP and give the user the findings and the reason
+     (`vdd-multi` Step 1.0b). A re-run for this reason alone returns the same verdict.
 
 3. **Security audit** — execute `.agent/workflows/security-audit.md` (alias: `/security-audit`).
    - **Gate:** the audit footer reads `audit_status: PASS`, the automated scan ran to completion

@@ -8,6 +8,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -960,6 +961,77 @@ class TestTargetsChangedScope(ReferentRepo):
         targeted = cpr.run(self.root, "HEAD", None, targets_changed=True)
         self.assertEqual(targeted.doc_count, 1)
         self.assertEqual(self._kinds(targeted), ["REFERENT_MOVED"])
+
+    def test_fix_excludes_ignored_docs_and_nested_worktrees(self):
+        reference = "see `app.py:3` `return handle(x)`\n"
+        live = self._doc(reference)
+        (self.root / ".gitignore").write_text("tmp/\n.agent/sessions/\n")
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-q", "-m", "doc")
+        (self.root / "tmp").mkdir()
+        _git(self.root, "worktree", "add", "--detach", "tmp/pinned", "HEAD")
+        pinned = self.root / "tmp/pinned/docs/note.md"
+        (self.root / ".agent/sessions/prior").mkdir(parents=True)
+        archive = self._doc(reference, name=".agent/sessions/prior/PLAN.md")
+        scratch = self._doc(reference, name="tmp/scratch.md")
+        protected = {doc: doc.read_bytes() for doc in (pinned, archive, scratch)}
+        self.src.write_text("inserted\nalpha\nbeta\n    return handle(x)\ndelta\n")
+
+        # EXPECTED_FAIL_REASON: target selection walks ignored directories before repair.
+        targeted = cpr.run(self.root, "HEAD", None, targets_changed=True, fix=True)
+        self.assertEqual(targeted.fixed_count, 1)
+        self.assertIn("app.py:4", live.read_text())
+        self.assertEqual({doc: doc.read_bytes() for doc in protected}, protected)
+
+        # A read-only scan may inspect an explicitly requested archive.
+        explicit = cpr.run(self.root, "HEAD", ["tmp", ".agent/sessions"], fix=True)
+        self.assertEqual(explicit.fixed_count, 0)
+        self.assertEqual({doc: doc.read_bytes() for doc in protected}, protected)
+
+    def test_a_non_ascii_document_name_is_read_as_utf8(self):
+        """Git prints UTF-8 paths; the code page of a Windows host must not decode them."""
+        reference = "see `src/app.py:3` `return handle(x)`\n"
+        doc = self._doc(reference, name="docs/Инструкция.md")
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-q", "-m", "doc")
+        self.src.write_text("inserted\nalpha\nbeta\n    return handle(x)\ndelta\n")
+        real_run = subprocess.run
+
+        for codec in ("cp1251", "cp1252"):
+            def run_on_host(*args, **kwargs):
+                if kwargs.get("text"):
+                    kwargs["encoding"] = kwargs.get("encoding") or codec
+                return real_run(*args, **kwargs)
+
+            with self.subTest(codec=codec):
+                doc.write_text(reference)
+                with unittest.mock.patch.object(cpr.subprocess, "run", run_on_host):
+                    report = cpr.run(self.root, "HEAD", None, targets_changed=True, fix=True)
+                self.assertEqual(report.fixed_count, 1)
+                self.assertIn("src/app.py:4", doc.read_text())
+
+    @unittest.skipUnless(sys.platform == "linux", "needs a file system that stores raw bytes")
+    def test_a_document_name_outside_utf8_does_not_stop_the_scan(self):
+        reference = "see `src/app.py:3` `return handle(x)`\n"
+        raw = os.fsencode(self.root) + b"/docs/caf\xe9.md"
+        with open(raw, "w") as stream:
+            stream.write(reference)
+        self.src.write_text("inserted\nalpha\nbeta\n    return handle(x)\ndelta\n")
+
+        report = cpr.run(self.root, "HEAD", None, targets_changed=True, fix=True)
+        self.assertEqual(report.fixed_count, 1)
+
+    def test_fix_says_why_a_document_was_left_unrepaired(self):
+        (self.root / ".gitignore").write_text("tmp/\n")
+        (self.root / "tmp").mkdir()
+        self._doc("see `src/app.py:3` `return handle(x)`\n", name="tmp/scratch.md")
+        self.src.write_text("inserted\nalpha\nbeta\n    return handle(x)\ndelta\n")
+
+        report = cpr.run(self.root, "HEAD", ["tmp"], fix=True)
+        self.assertEqual(report.fixed_count, 0)
+        self.assertIn("--fix left 1 document(s) unchanged", cpr.format_text(report))
+        read_only = cpr.run(self.root, "HEAD", ["tmp"])
+        self.assertNotIn("--fix left", cpr.format_text(read_only))
 
 
 class TestAllAcceptsFiles(ReferentRepo):

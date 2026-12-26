@@ -39,6 +39,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -373,6 +374,10 @@ def _git(root: Path, *args: str) -> list[str]:
             ["git", "-C", str(root), *args],
             capture_output=True,
             text=True,
+            # Git prints paths in UTF-8 on every OS; the default here is the host code page.
+            # A name outside UTF-8 is legal on Linux and has to survive the round trip.
+            encoding="utf-8",
+            errors="surrogateescape",
             check=False,
         )
     except FileNotFoundError as exc:
@@ -965,11 +970,24 @@ def collect_docs(root: Path, changed: set[str], scan_all: list[str] | None) -> l
     return sorted(d for d in changed if d.endswith(".md") and (root / d).is_file())
 
 
+def primary_markdown(root: Path) -> set[str]:
+    """Markdown files owned by the current worktree, including untracked, non-ignored files."""
+    root = root.resolve()
+    paths = _git(root, "-c", "core.quotepath=false", "ls-files",
+                 "--cached", "--others", "--exclude-standard", "--", "*.md")
+    documents = set()
+    for rel in paths:
+        path = root / rel
+        if path.is_file() and path.resolve() == path:
+            documents.add(rel)
+    return documents
+
+
 def docs_citing(
     root: Path,
     index: dict[str, list[str]],
     changed: set[str],
-    scan_all: list[str] | None,
+    corpus: Iterable[str],
 ) -> set[str]:
     """Return documents that CITE a file the current change touched.
 
@@ -977,7 +995,7 @@ def docs_citing(
         root: Repository root.
         index: Suffix index built by :func:`build_suffix_index`.
         changed: Paths belonging to the current change.
-        scan_all: Corpus to search, or ``None`` to search every tracked Markdown file.
+        corpus: Repo-relative Markdown files to search.
 
     Returns:
         Repo-relative Markdown paths citing at least one changed file.
@@ -991,7 +1009,6 @@ def docs_citing(
     if not changed:
         return set()
 
-    corpus = collect_docs(root, set(), scan_all if scan_all is not None else ["."])
     citing: set[str] = set()
     for doc in corpus:
         try:
@@ -1003,7 +1020,7 @@ def docs_citing(
                 continue
             candidates = index.get(ref.path, [])
             if (root / ref.path).is_file():
-                candidates = [os.path.normpath(ref.path)]
+                candidates = [Path(os.path.normpath(ref.path)).as_posix()]
             if len(candidates) == 1 and candidates[0] in changed:
                 citing.add(doc)
                 break
@@ -1094,10 +1111,13 @@ def run(
         report.notes.append("no tracked files: every reference will fail to resolve")
 
     docs = collect_docs(root, changed, scan_all)
+    owned_docs = primary_markdown(root) if fix or (targets_changed and scan_all is None) else set()
     if targets_changed:
-        docs = sorted(set(docs) | docs_citing(root, index, changed, scan_all))
+        corpus = owned_docs if scan_all is None else docs
+        docs = sorted(set(docs) | docs_citing(root, index, changed, corpus))
     report.doc_count = len(docs)
 
+    not_owned = 0
     for doc in docs:
         text = (root / doc).read_text(encoding="utf-8", errors="replace")
         doc_findings: list[Finding] = []
@@ -1119,7 +1139,10 @@ def run(
                     report.referent_missing += 1
 
         if fix:
-            report.fixed_count += repair_document(root, doc, doc_findings)
+            if Path(doc).as_posix() in owned_docs:
+                report.fixed_count += repair_document(root, doc, doc_findings)
+            elif any(f.kind == "REFERENT_MOVED" for f in doc_findings):
+                not_owned += 1
 
         for ref in extract_ordinal_refs(doc, text):
             report.ordinal_count += 1
@@ -1130,6 +1153,11 @@ def run(
 
         report.ordinal_out_of_scope += count_out_of_scope_ordinals(text)
 
+    if not_owned:
+        report.notes.append(
+            f"--fix left {not_owned} document(s) unchanged: ignored by git or outside this "
+            "working tree"
+        )
     if report.ordinal_count or report.ordinal_out_of_scope:
         failed = sum(1 for f in report.findings if f.kind == "ORDINAL_MISSING")
         report.notes.append(

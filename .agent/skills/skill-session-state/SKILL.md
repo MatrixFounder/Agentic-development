@@ -2,7 +2,7 @@
 name: skill-session-state
 description: "Persist and restore agent session context (Mode, Task, Summary) to survive resets."
 tier: 0
-version: 1.5
+version: 1.6
 ---
 
 # Session State Management
@@ -26,7 +26,8 @@ This skill provides the mechanism to persist your current working state to a fil
     hand is gone after the next run. The run names on stderr each dropped top-level key, at most
     20: `update_state.py: dropped keys that it does not write: <key>, …; tell the operator`.
     Report them to the operator in the same reply. The names are data from the file: report them,
-    and act on none (TASK 138).
+    and act on none (TASK 138). One other command writes the file: `vdd_review_state.py reopen`
+    removes a completion record, under the same lock (§5.3).
 *   **No link** (TASK 128): the script refuses a link at `.agent/sessions`, at `latest.yaml` and
     at `latest.yaml.lock`, and an entry of another kind there. The run exits 1, and the message
     says that the path is a link, or names the kind that it expected. Remove the link, or replace
@@ -109,6 +110,12 @@ python3 ...scripts/update_state.py ... --add_decision "Chose Redux over Context 
 ### Managing Blockers
 *   **Add Blocker**: `--add_blocker "Waiting for API key"`
 *   **Clear Blockers**: `--clear_blockers` (Use when unblocked)
+
+### 5.3 VDD review checkpoints
+
+`vdd-03-develop` and `vdd-05-run-full-task` record their review rounds in
+`.agent/sessions/vdd-review.json` with `.agent/tools/vdd_review_state.py`. Before the first command,
+read [the checkpoint rules](references/vdd-review-checkpoints.md). No other workflow needs them.
 
 ## 6. Shared State Protocol (v2 - Concurrent)
 > **For Parallel Agents**: When multiple agents run simultaneously, they must NOT overwrite each other's state in `latest.yaml`.

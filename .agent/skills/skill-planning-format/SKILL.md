@@ -2,7 +2,7 @@
 name: skill-planning-format
 description: Standards for Development Plans (PLAN.md) and Detailed Task Descriptions (TASK.md).
 tier: 1
-version: 1.7
+version: 1.8
 ---
 
 # Planning Output Format
@@ -79,8 +79,9 @@ executor of each task it starts. A subagent that it dispatches to one task may i
 develop workflow (step 7). `plan_gantt.py` draws `done`, `in-progress` and `dropped` bars from
 the status.
 
-1. A task turns `in-progress` when it starts and `done` when its review approves it. A task
-   entered again after `done`, to be fixed, turns `in-progress`. A failure path leaves the status
+1. A task turns `in-progress` when it starts, and `done` when its review approves it or the
+   operator accepts it (`vdd-03-develop` Step 4). A task entered again after `done`, to be fixed,
+   turns `in-progress`. A failure path leaves the status
    as it is.
 
    A task turns `dropped` on the operator's decision only. No agent drops a task on its own
@@ -133,6 +134,11 @@ For **each** task in the plan, you must create a separate file: `docs/tasks/task
   after `05` is `05a`, the next one `05b`; `05` keeps its name.
 - The file's first H1 is `# Task {ID}-{SubID}: {Task Name}`, e.g. `# Task 033-05a: Test database`.
   Older files write `# Task {ID}.{SubID}`; both forms are read.
+- In `docs/PLAN.md` the same task is `Task {ID}.{N}`, where `{N}` is `{SubID}` without its leading
+  zeros: `Task 146.1` is `docs/tasks/task-146-01-audit-docs.md`. In the VDD
+  workflows the task has a review key. It is this file name without `.md`, or for a task without a file
+  the archive name of the TASK and the plan id
+  ([the checkpoint rules](../skill-session-state/references/vdd-review-checkpoints.md) §1).
 - `skill-archive-task` tells a sub-task from a parent archive by this H1 first and by the
   filename second (TASK 114). A file with the H1 `# Task {ID}: …` is read as a parent archive;
   a file whose H1 names no task ID is classified by its filename.

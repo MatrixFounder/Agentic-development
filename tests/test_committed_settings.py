@@ -10,8 +10,9 @@ file pins:
   admit `--output`, `-o` or a write to a ref; each rule's command name is one of a fixed set
   (``TC-S3``, TASK 111 R2.7, TASK 112 TC-S3);
 * the repository ignores the operator's local settings file (``TC-S4``);
-* the settings hold `env`, `permissions.allow`, `permissions.deny` and the one PostToolUse hook
-  of the base, nothing else; the deny list is TASK 116 §10.1 (``TC-S6``);
+* the settings hold `env`, `permissions.allow`, `permissions.ask`, `permissions.deny` and the one
+  PostToolUse hook of the base, nothing else; the ask list is TASK 149 R8, and the deny list is
+  TASK 116 §10.1 (``TC-S6``);
 * every part of every shell block of `skill-archive-task` matches a committed rule; no part runs
   `mv`, `test` or `mkdir`; each archive command calls `archive_move.py` with operands the script
   accepts (``TC-S7``, TASK 111 D13, TASK 112 R6.2); each `--inbound` command is one line, has
@@ -23,7 +24,9 @@ file pins:
   runs a program or writes (``TC-S8``, TASK 112 R3, R6.1);
 * the deny rules match `git stash`, `git reset --hard` and `git clean`, alone and in a compound
   command; they match none of six listed commands that the framework's steps run, and no archive
-  command (``TC-S9``, TASK 116 R4.4).
+  command (``TC-S9``, TASK 116 R4.4);
+* the allow rules approve the commands of a VDD review round, and no command that records a decision
+  of the operator on one; an ask rule matches each decision (``TC-S10``, TASK 149 D4 and D13).
 
 A fence is read as CommonMark reads it: three or more backticks or tildes, any info string. A shell
 fence is one whose first info word is `bash`, `sh`, `shell`, `zsh` or `console`.
@@ -76,6 +79,10 @@ FRAMEWORK_ALLOW_RULES = (
     "Bash(python3 .agent/skills/skill-creator/scripts/validate_skill.py *)",
     "Bash(python3 .agent/skills/skill-creator/scripts/init_skill.py *)",
     "Bash(python3 .agent/tools/rebase_links.py *)",
+    "Bash(python3 .agent/tools/tree_fingerprint.py)",
+    "Bash(python3 .agent/tools/vdd_review_state.py show *)",
+    "Bash(python3 .agent/tools/vdd_review_state.py start *)",
+    "Bash(python3 .agent/tools/vdd_review_state.py finish *)",
     "Bash(python3 .agent/skills/artifact-formalizer/scripts/scan_register.py *)",
     "Bash(python3 .agent/skills/artifact-formalizer/scripts/selftest_scan.py *)",
     "Bash(python3 .agent/skills/mermaid-authoring-guidelines/scripts/lint_mermaid.py *)",
@@ -122,6 +129,10 @@ SLOT_LINKS = PROJECT_ROOT / ".agent" / "tools" / "slot_links.py"
 #: TASK 116 §10.1: Claude Code refuses these three git commands, bare and with arguments.
 DENY_RULES = ("Bash(git stash)", "Bash(git stash *)", "Bash(git reset --hard)",
               "Bash(git reset --hard *)", "Bash(git clean)", "Bash(git clean *)")
+#: TASK 149 R8: Claude Code prompts for these commands, also when an allow rule matches them.
+ASK_RULES = ("Bash(*vdd_review_state.py accept *)",
+             "Bash(*vdd_review_state.py reopen *)",
+             "Bash(*vdd_review_state.py recover *)")
 ARCHIVE_COMMANDS = ("python3 .agent/tools/archive_move.py docs/TASK.md docs/tasks/",
                     "python3 .agent/tools/archive_move.py docs/PLAN.md docs/plans/",
                     "python3 .agent/tools/task_id_tool.py", "python3 .agent/tools/rebase_links.py",
@@ -391,16 +402,55 @@ class TestAllowList(unittest.TestCase):
                 self.assertIn(m.group(1), COMMAND_NAMES, "a command outside the fixed set")
 
 
+class TestReviewRounds(unittest.TestCase):
+    """TC-S10: Claude Code runs a VDD review round without a prompt, and asks before a decision of the
+    operator on one (TASK 149 D4 and D13)."""
+
+    @staticmethod
+    def _of_a_review(commands):
+        return [command for command in commands
+                if "vdd_review_state" in command or "tree_fingerprint" in command]
+
+    @staticmethod
+    def _matches(kind, command):
+        return any(_approves(rule, command) for rule in _settings()["permissions"].get(kind, []))
+
+    def test_s10_the_allow_rules_approve_a_round_and_nothing_else(self):
+        rounds = self._of_a_review(TestEveryVendor.ACCEPT)
+        others = self._of_a_review(TestEveryVendor.REJECT)
+        self.assertEqual((len(rounds), len(others)), (4, 5))
+        for command in rounds + others:
+            with self.subTest(command=command):
+                self.assertEqual(self._matches("allow", command), command in rounds)
+
+    #: The same script under another path or interpreter, and after another command (TASK 149 D15).
+    SPELLINGS = ("python3 .agent/tools/", "python .agent/tools/", "python3 ./.agent/tools/",
+                 "/work/project/.venv/bin/python3 -I -B /work/project/.agent/tools/",
+                 "cd .agent/tools && python3 ")
+
+    def test_s10_an_ask_rule_matches_each_decision_and_no_round(self):
+        decisions = [command for command in self._of_a_review(TestEveryVendor.REJECT)
+                     if command.split()[2] in ("accept", "reopen", "recover")]
+        self.assertEqual(len(decisions), 3)
+        for listed in decisions + self._of_a_review(TestEveryVendor.ACCEPT):
+            for start in self.SPELLINGS:
+                command = listed.replace(self.SPELLINGS[0], start, 1)
+                with self.subTest(command=command):
+                    self.assertEqual(self._matches("ask", command), listed in decisions)
+
+
 class TestHooks(unittest.TestCase):
     """TC-S6: a settings key takes effect in the running session; none joins without review.
 
-    `permissions` holds the allow list and the deny list of TASK 116 §10.1, in that order.
+    `permissions` holds the allow list, the ask list of TASK 149 R8 and the deny list of TASK 116
+    §10.1, in that order.
     """
 
-    def test_s6_settings_hold_env_allow_deny_and_the_base_hook_only(self):
+    def test_s6_settings_hold_env_permissions_and_the_base_hook_only(self):
         settings = _settings()
         self.assertEqual(sorted(settings), ["env", "hooks", "permissions"])
-        self.assertEqual(list(settings["permissions"]), ["allow", "deny"])
+        self.assertEqual(list(settings["permissions"]), ["allow", "ask", "deny"])
+        self.assertEqual(tuple(settings["permissions"]["ask"]), ASK_RULES)
         self.assertEqual(tuple(settings["permissions"]["deny"]), DENY_RULES)
         self.assertEqual(settings["env"], ENV)
         self.assertEqual(settings["hooks"], HOOKS)
@@ -512,7 +562,12 @@ class TestEveryVendor(unittest.TestCase):
               # TASK 112 §4.1
               "ls -L .agent", "rg foo", "rg -L foo", "rg --follow foo",
               "rg --pre-glob '*.gz' foo", "fd -L foo", "fd -e md", "mkdir -p docs/tasks",
-              "python3 .agent/tools/archive_move.py docs/TASK.md docs/tasks/task-112-x.md")
+              "python3 .agent/tools/archive_move.py docs/TASK.md docs/tasks/task-112-x.md",
+              # TASK 149 R8
+              "python3 .agent/tools/tree_fingerprint.py",
+              "python3 .agent/tools/vdd_review_state.py show --task task-1-01-a",
+              "python3 .agent/tools/vdd_review_state.py start none --task task-1-01-a --reason 'no git'",
+              "python3 .agent/tools/vdd_review_state.py finish 1 none unverified --task task-1-01-a")
     REJECT = ("git diff --output=x", "git log -p --output x", "git show HEAD --output=x",
               "git branch -D x", "git tag v1", "git remote set-url origin x", "tree -o x",
               "find . -name x", "python3 -m pytest -x", "python -m pytest tests", "npm test -- x",
@@ -529,7 +584,13 @@ class TestEveryVendor(unittest.TestCase):
               "mkdir -p docs/x /tmp/y", "mkdir -p .agent/x", "mkdir -p tests/x",
               "mv docs/TASK.md docs/tasks/x.md",
               "python -c 'x'", "python3 -c 'from scripts.tool_runner import x'",
-              "python3 .agent/tools/task_id_tool.py.evil x")
+              "python3 .agent/tools/task_id_tool.py.evil x",
+              # TASK 149 TC-7
+              "python3 .agent/tools/tree_fingerprint.py x",
+              "python3 .agent/tools/vdd_review_state.py accept --task task-1-01-a --reason start",
+              "python3 .agent/tools/vdd_review_state.py reopen --task task-1-01-a --reason 'show it'",
+              "python3 .agent/tools/vdd_review_state.py recover 2 123456789abc --task task-1-01-a",
+              "python3 .agent/tools/vdd_review_state.py --task task-1-01-a reopen --reason x")
     #: TASK 112 R3.6: one Antigravity list for the skill and both READMEs.
     ANTIGRAVITY_LIST = ("ls,cat,head,tail,grep,wc,stat,du,df,git status,"
                         "python3 .agent/tools/archive_move.py")
@@ -569,6 +630,10 @@ class TestEveryVendor(unittest.TestCase):
         r"^python3\s+\.agent/skills/artifact-formalizer/scripts/(scan_register|selftest_scan)\.py(\s|$)",
         r"^python3\s+\.agent/skills/artifact-formalizer/evals/(selftest_evals|grade_run)\.py(\s|$)",
         r"^python3\s+System/scripts/doctor\.py(\s|$)",
+        "",
+        "# VDD review rounds: `accept`, `reopen` and `recover` record a decision of the operator and match no pattern",
+        r"^python3\s+\.agent/tools/tree_fingerprint\.py$",
+        r"^python3\s+\.agent/tools/vdd_review_state\.py\s+(show|start|finish)(\s|$)",
     )
     #: The command table, every line: the patterns decide, and the table names the same commands.
     TABLE = (
@@ -582,6 +647,7 @@ class TestEveryVendor(unittest.TestCase):
         '| **Directory** | `mkdir -p docs/tasks`, `mkdir -p docs/plans`, `mkdir -p docs/architectures` | Idempotent; three fixed directories |',
         '| **Tool calls** | `generate_task_archive_filename`, `list_directory`, `read_file` | Native tools |',
         '| **Framework scripts** | `python3 .agent/skills/skill-session-state/scripts/update_state.py`, `python3 .agent/tools/task_id_tool.py`, `python3 .agent/tools/rebase_links.py`, `python3 .agent/skills/skill-creator/scripts/validate_skill.py`, `python3 .agent/skills/skill-creator/scripts/init_skill.py`, `python3 .agent/skills/artifact-formalizer/scripts/scan_register.py`, `python3 .agent/skills/artifact-formalizer/scripts/selftest_scan.py`, `python3 .agent/skills/artifact-formalizer/evals/selftest_evals.py`, `python3 .agent/skills/artifact-formalizer/evals/grade_run.py`, `python3 System/scripts/doctor.py` | Framework automation; `rebase_links.py` writes markdown in the working directory by real path, `init_skill.py` by path |',
+        '| **VDD review** | `python3 .agent/tools/tree_fingerprint.py`, `python3 .agent/tools/vdd_review_state.py show`, `python3 .agent/tools/vdd_review_state.py start`, `python3 .agent/tools/vdd_review_state.py finish` | Measure the tree and record a review round; `accept`, `reopen` and `recover` ask |',
         '| **Testing** | `python -m pytest`, `python3 -m pytest`, `npm test`, `cargo test`, with no argument | Their options can run a program, delete a directory or overwrite a file (TASK 111 D14) |',
     )
 

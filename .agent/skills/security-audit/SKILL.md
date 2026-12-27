@@ -2,10 +2,10 @@
 name: security-audit
 description: Use when performing security vulnerability assessment (OWASP, secrets, dependencies, IaC, LLM, API, MCP/agentic) or when "thinking like a hacker" to find exploits.
 tier: 2
-version: 3.13
+version: 3.14
 ---
 
-# Security Audit v3.13
+# Security Audit v3.14
 
 ## 0. Methodology — Two Layers (audit-067 C-10)
 

@@ -832,7 +832,7 @@ browser resolves no host, so a loaded file cannot leave the machine.
 ### RF-22 — the floor renderer runs on the puppeteer of v11
 
 **Versions.** mermaid 10.9.8 with mermaid-cli 10.9.1, measured 2026-10-05; the overrides of
-TASK 129, measured 2026-10-27.
+TASK 129, measured 2026-10-27; the overrides of TASK 150, measured 2026-12-27.
 
 **Observed, 2026-10-05 (TASK 110).** mermaid-cli 10.9.1 asks for puppeteer `^19.0.0`. Puppeteer 19.11.1 pins
 `extract-zip` 2.0.1, `tar-fs` 2.1.1 and `ws` 8.13.0: 6 high advisories, and `extract-zip` has no
@@ -856,10 +856,29 @@ It runs the copies that other packages embed, which advisories cover (WI-41):
 - v12: mermaid 12.1.0, with DOMPurify 3.4.12 and KaTeX 0.16.47; `@mermaid-js/mermaid-zenuml` 1.0.1,
   with DOMPurify 3.3.1.
 
+**Observed, 2026-12-27 (TASK 150).** Advisories published after 2026-10-27 covered `dompurify`
+3.4.17 and `ws` 8.22.0 in each lockfile, and `es-toolkit` 1.52.0 in v11 and v12. The manifests of
+v10, v11 and v12 now override `dompurify` with 3.5.2, `ws` with 8.23.4 and `modern-tar` with 0.8.7,
+and those of v11 and v12 override `es-toolkit` with 1.54.0. npm audit then reports no advisory, and
+the lockfiles keep 135, 201 and 204 entries. Every mermaid fence of `references/` and the KaTeX probe figure render in v10,
+v11 and v12 with the status and the metrics of the base lockfiles. The browser build is
+159.0.8154.112.
+
+- npm audit names one high advisory of `ws` 8.22.0, fixed in 8.23.0. The `ws` repository publishes
+  four more, fixed in 8.23.2 and 8.23.4, which npm audit did not report on that day. Nor did it
+  report the medium GHSA-j623-49p3-cqv8 of `modern-tar` 0.8.6, which puppeteer brings.
+- The embedded copies of DOMPurify and KaTeX are those of the list above. Each DOMPurify copy lies in
+  the range of the high GHSA-hrxw-jjj6-2g2j, which 3.5.0 fixes.
+- mermaid 10.9.8 also embeds js-yaml 4.1.0. mermaid 11.17.2, layout-elk 0.2.3 and mermaid 12.1.0
+  embed js-yaml 4.3.0. High advisories cover both versions, and 4.3.3 is outside all of them (WI-41).
+- mermaid 11.17.2, layout-elk 0.2.3 and mermaid 12.1.0 also embed es-toolkit 1.45.1. By their source
+  maps they hold none of the functions that the four advisories covering 1.45.1 name.
+
 **Rule.** Keep the override of puppeteer while v10 renders with mermaid-cli 10.9.1. Render every
 reference again after any change of a lockfile, and compare the status and the metrics of each
-render. Read the versions of DOMPurify and KaTeX that the page runs in the packages that embed
-them, not in the lockfile.
+render. Read the versions of DOMPurify, KaTeX and js-yaml that the page runs in the packages that
+embed them, not in the lockfile. Before you choose a fixed version, read the advisories in the
+repository of the package as well as npm audit.
 
 ### RF-23 — GitHub draws HTML labels in its own font after mermaid sized them
 

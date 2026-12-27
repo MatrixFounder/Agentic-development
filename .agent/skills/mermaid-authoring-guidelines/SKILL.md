@@ -6,7 +6,7 @@ description: >-
   figures, or fixing a figure that is a mess of boxes and arrows. Chooses
   list, table, ASCII or Mermaid first; checks layout, legend and fidelity.
 tier: 2
-version: 1.2
+version: 1.3
 ---
 
 # Mermaid authoring guidelines

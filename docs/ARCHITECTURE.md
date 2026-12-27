@@ -771,16 +771,22 @@ scripts only.
 - `setup_renderers.sh` installs exact versions with `npm ci --ignore-scripts` from committed
   lockfiles, never globally, into `${MERMAID_RENDER_HOME:-~/.cache/mermaid-authoring-guidelines}`,
   with the npm cache beside the installs. The `overrides` of each renderer's `package.json` set
-  `dompurify` to 3.4.17 and `katex` to 0.18.10. Each lockfile pins puppeteer 25.16.0; in v10 an
-  override of the puppeteer of mermaid-cli 10.9.1 sets that version (TASK 110, TASK 129). With
-  these versions `npm audit` reports no advisory for any lockfile (2026-10-27, TASK 129). The
-  render page takes no script from the packages `dompurify` and `katex`. It runs the copies that
-  other packages embed, which advisories cover (WI-41):
-  - v10: mermaid 10.9.8, with DOMPurify 3.4.2 and KaTeX 0.16.45;
-  - v11: mermaid 11.17.2 and `@mermaid-js/layout-elk` 0.2.3, with DOMPurify 3.4.12 and KaTeX
-    0.16.47; `@mermaid-js/mermaid-zenuml` 0.2.3, with DOMPurify 3.3.1;
-  - v12: mermaid 12.1.0, with DOMPurify 3.4.12 and KaTeX 0.16.47; `@mermaid-js/mermaid-zenuml`
-    1.0.1, with DOMPurify 3.3.1.
+  `dompurify` to 3.5.2, `katex` to 0.18.10, `modern-tar` to 0.8.7 and `ws` to 8.23.4, and those of
+  v11 and v12 set `es-toolkit` to 1.54.0 (TASK 129, TASK 150). Each lockfile pins puppeteer 25.16.0;
+  in v10 an override of the puppeteer of mermaid-cli 10.9.1 sets that version (TASK 110, TASK 129).
+  With these versions `npm audit` reports no advisory for any lockfile, and no advisory in the
+  repositories that the locked packages name covers one (2026-12-27, TASK 150). The render page takes
+  no script from the packages `dompurify`, `katex` and `es-toolkit`. It runs the copies that other
+  packages embed. An override does not reach them, and the ranges of advisories cover their versions
+  (WI-41):
+  - v10: mermaid 10.9.8, with DOMPurify 3.4.2, KaTeX 0.16.45 and js-yaml 4.1.0;
+  - v11: mermaid 11.17.2 and `@mermaid-js/layout-elk` 0.2.3, with DOMPurify 3.4.12, KaTeX 0.16.47,
+    js-yaml 4.3.0 and es-toolkit 1.45.1; `@mermaid-js/mermaid-zenuml` 0.2.3, with DOMPurify 3.3.1;
+  - v12: mermaid 12.1.0, with DOMPurify 3.4.12, KaTeX 0.16.47, js-yaml 4.3.0 and es-toolkit 1.45.1;
+    `@mermaid-js/mermaid-zenuml` 1.0.1, with DOMPurify 3.3.1.
+
+  es-toolkit 1.45.1 lies in the range of four advisories (2026-12-27). The three packages that embed
+  it hold none of the functions that these advisories name (WI-41).
 
   The browser is the current stable chrome-headless-shell of Chrome for Testing (TASK 137 D16).
   The setup installs it with the `@puppeteer/browsers` of the first install, whose version the
@@ -825,7 +831,8 @@ scripts only.
   A file overwritten in place with its size and mtime restored is not seen there, and on ReFS the
   digest does not match, so each render is refused.
 - The browser resolves no host name, localhost included, uses no proxy, and talks to puppeteer
-  over a pipe; `render_check.py` refuses a config that lacks these arguments.
+  over a pipe; `render_check.py` refuses a config that lacks these arguments. puppeteer-core imports
+  the package `ws` in Node; over the pipe a render opens no WebSocket connection.
 - Every node process runs inside its install directory, which holds an empty `.puppeteerrc.json`.
   A configuration file in the caller's directory or its parents is never read, so it cannot run
   code in a render.

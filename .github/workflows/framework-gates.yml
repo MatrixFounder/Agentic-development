@@ -358,6 +358,10 @@ jobs:
       - name: Run the reference-checker tests
         run: python -m pytest -p no:cacheprovider -q tests/test_positional_refs.py
 
+      # TASK 149 R7: the tree fingerprint, where Git for Windows lists the paths.
+      - name: Run the tree-fingerprint tests
+        run: python -m pytest -p no:cacheprovider -q tests/test_tree_fingerprint.py
+
   session-state-windows-main:
     name: Session state on Windows (3.14)
     runs-on: windows-latest
@@ -400,3 +404,7 @@ jobs:
       # TASK 147 R8: the reference checker, where a path has backslashes and a drive.
       - name: Run the reference-checker tests
         run: python -m pytest -p no:cacheprovider -q tests/test_positional_refs.py
+
+      # TASK 149 R7: the tree fingerprint, where Git for Windows lists the paths.
+      - name: Run the tree-fingerprint tests
+        run: python -m pytest -p no:cacheprovider -q tests/test_tree_fingerprint.py

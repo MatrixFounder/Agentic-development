@@ -266,6 +266,67 @@ class TestFingerprintOutcomes(unittest.TestCase):
         self.assertIn("On UNVERIFIED", gate)
 
 
+class TestPlantingByRole(unittest.TestCase):
+    """TASK 149 R5.4: a code reviewer has two ways of planting, a critic and an auditor one."""
+
+    def test_the_rule_names_the_role(self):
+        skill = (PROJECT_ROOT / ".agent/skills/skill-parallel-orchestration/SKILL.md").read_text(
+            encoding="utf-8")
+        half = " ".join(skill.split("**Teammate half:**", 1)[1].split("\n- **", 2)[1].split())
+        self.assertIn("Where a check needs a planting, plant in a separate copy. A code reviewer may "
+                      "also plant in place, and confirms the restore byte-identical before the report "
+                      "(`developer-guidelines` §6.3 item 8). A critic or a security auditor does not.",
+                      half)
+
+    def test_the_single_task_workflow_agrees_with_its_overlay(self):
+        text = " ".join((PROJECT_ROOT / ".agent/workflows/vdd-03-develop.md").read_text(
+            encoding="utf-8").split())
+        self.assertIn("leaves the reviewed worktree as it was (rule 6 of the overlay)", text)
+        self.assertNotIn("without modifying the reviewed worktree", text)
+
+
+class TestLinksToHeadings(unittest.TestCase):
+    """TASK 149 R9: PR #6 renamed a heading that another file linked to, and no gate saw it."""
+
+    DOCUMENTS = (
+        ".agent/skills/skill-parallel-orchestration/SKILL.md",
+        ".agent/skills/skill-parallel-orchestration/references/codex-cli.md",
+        ".agent/skills/skill-planning-format/SKILL.md",
+        ".agent/skills/skill-session-state/SKILL.md",
+        ".agent/skills/skill-session-state/references/vdd-review-checkpoints.md",
+        ".agent/workflows/full-robust.md", ".agent/workflows/vdd-03-develop.md",
+        ".agent/workflows/vdd-05-run-full-task.md", ".agent/workflows/vdd-multi.md",
+        "System/Docs/ORCHESTRATOR.md", "System/Docs/SESSION_CONTEXT_GUIDE.md",
+    )
+
+    @staticmethod
+    def _slugs(path):
+        """The anchors that GitHub gives the headings of `path`, outside fences."""
+        slugs, fenced = set(), False
+        for line in path.read_text(encoding="utf-8").splitlines():
+            fenced ^= line.lstrip().startswith("```")
+            heading = re.match(r"#{1,6} +(.+?) *$", line)
+            if heading and not fenced:
+                name = re.sub(r"[^\w\- ]", "", heading.group(1).lower())
+                slugs.add(name.replace(" ", "-"))
+        return slugs
+
+    def test_each_link_to_a_heading_resolves(self):
+        seen = 0
+        for rel in self.DOCUMENTS:
+            source = PROJECT_ROOT / rel
+            for target, anchor in re.findall(r"\]\(([^)#\s]*)#([^)\s]+)\)",
+                                             source.read_text(encoding="utf-8")):
+                if "://" in target or re.fullmatch(r"L\d+(-L?\d+)?", anchor):
+                    continue
+                path = (source.parent / target).resolve() if target else source
+                with self.subTest(document=rel, link=f"{target}#{anchor}"):
+                    self.assertTrue(path.is_file(), "no such file")
+                    self.assertIn(anchor, self._slugs(path))
+                seen += 1
+        self.assertGreater(seen, 5)
+
+
 class TestPartitionIsComplete(unittest.TestCase):
     """TC-03 — every carrier on disk is in exactly one declared set."""
 

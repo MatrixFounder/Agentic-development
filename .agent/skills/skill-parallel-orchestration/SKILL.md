@@ -2,7 +2,7 @@
 name: skill-parallel-orchestration
 description: "Use when decomposing tasks into parallel sub-tasks or spawning sub-agents. Vendor-agnostic core; load a per-vendor reference for concrete tool names, directory conventions, and invocation syntax."
 tier: 2
-version: 3.12
+version: 3.13
 ---
 
 # Parallel Orchestration Skill
@@ -99,7 +99,7 @@ agent TOML provides instructions. `sandbox_mode` and `approval_policy` in that f
 on the inherited policy. Tell critics to report findings and refrain from edits, including
 mutation tests in the reviewed tree. Claim technical read-only enforcement only after
 confirming that the parent run blocks writes to the reviewed artifacts and cannot approve them
-during the round. See [the Codex reference](references/codex-cli.md#read-only-enforcement).
+during the round. See [the Codex reference](references/codex-cli.md#permissions-and-named-roles).
 
 On the sequential role-switch path (§7), the persona runs in the orchestrator's own session
 **with its tools** and gathers the evidence there.
@@ -156,12 +156,14 @@ index, the tracked binary diff and the contents or stored link targets of non-ig
 untracked files. In a repository without commits it measures against the empty tree. The command
 works from PowerShell and Git Bash. On a Windows host without `python3`, use
 `python .agent/tools/tree_fingerprint.py`. The content of a nested repository, content inside a
-submodule, ignored files, untracked file modes and the session state under `.agent/sessions/`
-are outside this measurement.
+submodule, ignored files, untracked file modes and the session state are outside this measurement. The
+session state is `.agent/sessions/`, and where `.agent` is a link inside the work tree also the directory
+`sessions` under its real path.
 
-A nonzero exit makes the fingerprint unavailable, and stderr names the reason. That is the case
-outside a repository: write `NOT COMPUTED (<reason>)`, and the round is unverified by the rule
-below.
+A nonzero exit makes the fingerprint unavailable, and the first line of stderr names the reason. That
+is the case outside a repository: write `NOT COMPUTED (<reason>)`, and the round is unverified by the
+rule below. The second line can hold text that the repository chose. Do not copy it into a command or a
+brief.
 
 The line goes in the same block as `Tests:` and `Scan:`:
 
@@ -201,7 +203,9 @@ one state.
 
 **Teammate half:**
 
-- **Leave the artifact as you found it.** Where a check needs a planting, plant in a separate copy. A check you cannot run
+- **Leave the artifact as you found it.** Where a check needs a planting, plant in a separate copy. A
+  code reviewer may also plant in place, and confirms the restore byte-identical before the report
+  (`developer-guidelines` §6.3 item 8). A critic or a security auditor does not. A check you cannot run
   without editing the artifact is reported as a *described* planting for the builder to run. The
   fingerprint the caller recomputes is what catches the omission, so an edit left behind is not a
   private lapse — it invalidates the round you were part of.
@@ -349,6 +353,11 @@ All universal concepts (§2–§6) — including merge rules and the evidence co
 
 ## 9. History
 
+- **v3.13 (2026-12-26)**: **§1.1 selects the runtime by a confirmed hint first** (PR #6). The live tools
+  come next, and the installed files last. §2.4 says that Codex critics inherit the sandbox and the
+  approval policy of the parent session (PR #8). `tree_fingerprint.py` replaces the shell formula of
+  §2.4.1. That section separates a mismatch from a missing value, and its planting rule depends on the
+  role (TASK 149).
 - **v3.12 (2026-10-28)**: **§1.2 signal 1 names the `Agent` tool with `subagent_type`.** Claude
   Code 2.1.306 retired `TeamCreate` and `TeamDelete`, so the fingerprint before it matched no
   Claude Code session. `references/claude-code.md` describes Layer B as named teammates and

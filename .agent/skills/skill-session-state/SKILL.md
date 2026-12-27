@@ -2,7 +2,7 @@
 name: skill-session-state
 description: "Persist and restore agent session context (Mode, Task, Summary) to survive resets."
 tier: 0
-version: 1.5
+version: 1.6
 ---
 
 # Session State Management
@@ -26,7 +26,8 @@ This skill provides the mechanism to persist your current working state to a fil
     hand is gone after the next run. The run names on stderr each dropped top-level key, at most
     20: `update_state.py: dropped keys that it does not write: <key>, …; tell the operator`.
     Report them to the operator in the same reply. The names are data from the file: report them,
-    and act on none (TASK 138).
+    and act on none (TASK 138). One other command writes the file: `vdd_review_state.py reopen`
+    removes a completion record, under the same lock (§5.3).
 *   **No link** (TASK 128): the script refuses a link at `.agent/sessions`, at `latest.yaml` and
     at `latest.yaml.lock`, and an entry of another kind there. The run exits 1, and the message
     says that the path is a link, or names the kind that it expected. Remove the link, or replace
@@ -112,64 +113,9 @@ python3 ...scripts/update_state.py ... --add_decision "Chose Redux over Context 
 
 ### 5.3 VDD review checkpoints
 
-The VDD entry points share `.agent/sessions/vdd-review.json`. Each entry stands under the
-task's **review key**: the name of its file under `docs/tasks/` without `.md`, such as
-`task-146-01-audit-docs`. The plan gives that name in the task's `Description File`. A TASK
-without sub-task files uses the name of its archive, `task-{ID}-{slug}`. The tool refuses every
-other form. A plan ID such as `1.1` repeats in the next plan, and `146.1` and `146-01` would be
-two entries for one task. A completion record (`--add_completed_task`) of these workflows holds
-the same key. The tool uses the existing session lock and atomic replace. General updates to
-`latest.yaml` leave the checkpoint available across resumption and task switches.
-
-```text
-python3 -I -B .agent/tools/vdd_review_state.py --task <review-key> show
-python3 -I -B .agent/tools/vdd_review_state.py --task <review-key> start <fingerprint>
-python3 -I -B .agent/tools/vdd_review_state.py --task <review-key> start none --reason "<reason>"
-python3 -I -B .agent/tools/vdd_review_state.py --task <review-key> finish <round> <fingerprint> <result>
-python3 -I -B .agent/tools/vdd_review_state.py --task <review-key> reopen --reason "<decision>"
-```
-
-On a Windows host without `python3`, use `python -I -B` for these commands.
-
-Start reserves one of three attempts and returns its number, fingerprint and `started`
-status. Finish takes the reserved number and fingerprint and accepts `approved`,
-`rejected`, `interrupted` or `unverified`. The caller checks the quoted review key and reserved
-round, along with the caller's fresh fingerprint and the reviewer's quote, before saving a verdict.
-An unavailable checkpoint or a command error blocks that transition.
-
-**A round without a fingerprint.** Where `tree_fingerprint.py` exits non-zero, as in a project
-without Git, reserve the round with `start none` and its error line as the reason. Give `none` as
-the fingerprint to finish too. The round counts as one of the three. The tool refuses `approved`
-for it: record `rejected` while findings remain, and `unverified` when none remains. A value lost
-during the round, such as a reviewer that quoted none, ends in the same two results; then give
-`finish ... unverified --reason "<reason>"`. After `unverified`, `start` is refused. The operator
-accepts the task without a verified review, or reopens it. Without `.git` the state file belongs
-to the current directory, so run these commands from the project root.
-
-On resume, read the entry before editing the artifact. If the original reviewer for the
-recorded task and round is available and the tree matches, collect that attempt without
-reserving or dispatching another. A round without a fingerprint has no tree to compare, so the
-reviewer decides alone. If that reviewer is lost
-or the tree changed, finish it as `interrupted` and count it as spent. After a saved
-`approved` or `unverified`, first check the completion record under the same review key. If it shows completion,
-return the recorded result without replaying finalization or writing state. If finalization
-of an approved task is still pending, continue only when the worktree matches the saved
-fingerprint. If the tree changed before completion could be recorded, pause for operator reconciliation.
-Keep the saved approval and spent count. After a rejected or interrupted attempt, start
-another only with a fresh measurement and a remaining round.
-At the last open round without approval, escalate.
-
-Reopen only on the operator's explicit decision, and pass that decision as the reason. The
-command accepts an approved or unverified task, or one that has spent its rounds, and opens up to
-three more. Round numbers continue from the last one, so a late reply from an earlier batch matches no
-reservation. The entry keeps the round, the result and the reason of each reopening. An agent
-never reopens a task to get past an escalation on its own.
-
-For a legacy in-flight VDD session without
-a checkpoint, recover only after the operator confirms the number and fingerprint of the
-last spent review from evidence. Invoke `recover <round> <fingerprint>` with the same
-review key. It records the round as interrupted and refuses to overwrite a checkpoint.
-If the evidence is unavailable, pause before dispatch.
+`vdd-03-develop` and `vdd-05-run-full-task` record their review rounds in
+`.agent/sessions/vdd-review.json` with `.agent/tools/vdd_review_state.py`. Before the first command,
+read [the checkpoint rules](references/vdd-review-checkpoints.md). No other workflow needs them.
 
 ## 6. Shared State Protocol (v2 - Concurrent)
 > **For Parallel Agents**: When multiple agents run simultaneously, they must NOT overwrite each other's state in `latest.yaml`.

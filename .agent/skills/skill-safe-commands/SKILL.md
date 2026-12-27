@@ -2,7 +2,7 @@
 name: skill-safe-commands
 description: "Centralized list of commands safe for auto-execution without user approval. Single source of truth."
 tier: 0
-version: 1.6
+version: 1.7
 ---
 # Safe Commands Protocol
 
@@ -24,6 +24,7 @@ This skill defines **all commands that are SAFE TO AUTO-RUN** without user appro
 | **Directory** | `mkdir -p docs/tasks`, `mkdir -p docs/plans`, `mkdir -p docs/architectures` | Idempotent; three fixed directories |
 | **Tool calls** | `generate_task_archive_filename`, `list_directory`, `read_file` | Native tools |
 | **Framework scripts** | `python3 .agent/skills/skill-session-state/scripts/update_state.py`, `python3 .agent/tools/task_id_tool.py`, `python3 .agent/tools/rebase_links.py`, `python3 .agent/skills/skill-creator/scripts/validate_skill.py`, `python3 .agent/skills/skill-creator/scripts/init_skill.py`, `python3 .agent/skills/artifact-formalizer/scripts/scan_register.py`, `python3 .agent/skills/artifact-formalizer/scripts/selftest_scan.py`, `python3 .agent/skills/artifact-formalizer/evals/selftest_evals.py`, `python3 .agent/skills/artifact-formalizer/evals/grade_run.py`, `python3 System/scripts/doctor.py` | Framework automation; `rebase_links.py` writes markdown in the working directory by real path, `init_skill.py` by path |
+| **VDD review** | `python3 .agent/tools/tree_fingerprint.py`, `python3 .agent/tools/vdd_review_state.py show`, `python3 .agent/tools/vdd_review_state.py start`, `python3 .agent/tools/vdd_review_state.py finish` | Measure the tree and record a review round; `accept`, `reopen` and `recover` ask |
 | **Testing** | `python -m pytest`, `python3 -m pytest`, `npm test`, `cargo test`, with no argument | Their options can run a program, delete a directory or overwrite a file (TASK 111 D14) |
 
 > [!IMPORTANT]
@@ -111,6 +112,10 @@ Commands are safe if they match these patterns:
 ^python3\s+\.agent/skills/artifact-formalizer/scripts/(scan_register|selftest_scan)\.py(\s|$)
 ^python3\s+\.agent/skills/artifact-formalizer/evals/(selftest_evals|grade_run)\.py(\s|$)
 ^python3\s+System/scripts/doctor\.py(\s|$)
+
+# VDD review rounds: `accept`, `reopen` and `recover` record a decision of the operator and match no pattern
+^python3\s+\.agent/tools/tree_fingerprint\.py$
+^python3\s+\.agent/tools/vdd_review_state\.py\s+(show|start|finish)(\s|$)
 ```
 
 ## Implementation Guidelines

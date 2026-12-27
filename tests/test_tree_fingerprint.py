@@ -71,7 +71,8 @@ class TestFormula(unittest.TestCase):
 
     def symlink(self, path, target, *, directory=False):
         try:
-            path.symlink_to(target, target_is_directory=directory)
+            # As a `Path`: Windows follows no relative link whose target holds a forward slash.
+            path.symlink_to(Path(target), target_is_directory=directory)
         except OSError as exc:
             if getattr(exc, "winerror", None) != 1314:
                 raise
@@ -157,7 +158,7 @@ class TestFormula(unittest.TestCase):
         before = self.repo.value()
 
         def review(*args):
-            subprocess.run([sys.executable, REVIEW_STATE, "--task", key, *args],
+            subprocess.run([sys.executable, REVIEW_STATE, *args, "--task", key],
                            cwd=self.repo.path, check=True, capture_output=True, env=ENV)
             self.assertEqual(self.repo.value(), before)
 
@@ -170,6 +171,50 @@ class TestFormula(unittest.TestCase):
         review("finish", "1", before.decode(), "approved")
 
         (self.repo.path / ".agent" / "note.md").write_text("reviewed\n")
+        self.assertNotEqual(self.repo.value(), before)
+
+    def link_agent(self, target):
+        """`.agent` as a link to the directory `target` of the same work tree (TASK 149 R4)."""
+        (self.repo.path / target).mkdir(parents=True)
+        (self.repo.path / target / "note.md").write_text("one\n")
+        self.symlink(self.repo.path / ".agent", target, directory=True)
+        self.repo.git("add", "-A")
+        self.repo.git("commit", "-q", "-m", "linked")
+
+    def test_the_session_state_behind_a_link_does_not_change_the_value(self):
+        """TASK 149 TC-6: Git lists the state under the real path of `.agent`."""
+        for target in ("shared/.agent", "sha[r]ed/.agent", "общий каталог/.agent"):
+            with self.subTest(target=target):
+                self.setUp()
+                self.link_agent(target)
+                before = self.repo.value()
+                for args in (("start", before.decode()), ("finish", "1", before.decode(), "approved")):
+                    subprocess.run([sys.executable, REVIEW_STATE, *args, "--task", "task-1-01-a"],
+                                   cwd=self.repo.path, check=True, capture_output=True, env=ENV)
+                    self.assertEqual(self.repo.value(), before)
+                self.assertTrue((self.repo.path / target / "sessions" / "vdd-review.json").is_file())
+                (self.repo.path / target / "note.md").write_text("two\n")
+                self.assertNotEqual(self.repo.value(), before)
+
+    def test_the_name_behind_the_link_is_no_pattern(self):
+        """Git compares a pattern with a whole path, so the path that it would hide is a file."""
+        self.link_agent("sha[r]ed/.agent")
+        other = self.repo.path / "shared" / ".agent" / "sessions"
+        other.parent.mkdir(parents=True)
+        other.write_text("one\n")
+        before = self.repo.value()
+        other.write_text("two\n")
+        self.assertNotEqual(self.repo.value(), before)
+
+    def test_a_link_at_the_session_directory_hides_nothing_behind_it(self):
+        """TASK 149 R4.2: only the real path of `.agent` is resolved, not that of its `sessions`."""
+        source = self.repo.path / "src" / "app.py"
+        source.parent.mkdir()
+        source.write_text("one\n")
+        (self.repo.path / ".agent").mkdir()
+        self.symlink(self.repo.path / ".agent" / "sessions", "../src", directory=True)
+        before = self.repo.value()
+        source.write_text("two\n")
         self.assertNotEqual(self.repo.value(), before)
 
     def test_a_literal_pathspec_setting_does_not_empty_the_measurement(self):
@@ -233,6 +278,118 @@ class TestFormula(unittest.TestCase):
         self.assertEqual(proc.stdout, b"")
         self.assertIn(b"status", proc.stderr)
 
+    def test_a_loop_of_links_names_the_reason(self):
+        """Python 3.11 and 3.12 raise RuntimeError where a later version returns the path."""
+        main = runpy.run_path(str(TOOL))["main"]
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with (mock.patch.object(Path, "cwd", return_value=self.repo.path),
+              mock.patch.object(Path, "resolve", side_effect=RuntimeError("Symlink loop")),
+              mock.patch.dict(os.environ, ENV),
+              contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr)):
+            try:
+                code = main()
+            except RuntimeError:
+                self.fail("the loop ends in a traceback")
+        self.assertEqual((code, stdout.getvalue()), (1, ""))
+        self.assertEqual(stderr.getvalue().splitlines()[0], "tree_fingerprint: RuntimeError in the work tree")
+        self.assertIn("Symlink loop", stderr.getvalue())
+
+    def test_the_first_line_of_an_error_holds_no_text_of_the_repository(self):
+        """The documents tell an agent to put that line into a command (TASK 149, stage 2)."""
+        text = "$(touch PLANTED)"
+        (self.repo.path / ".gitmodules").write_text(
+            f'[submodule "s{text}"]\n\tpath = sub\n\turl = x\n\tupdate = !false\n')
+        self.repo.git("update-index", "--add", "--cacheinfo", "160000," + "1" * 40 + ",sub")
+        proc = self.repo.run_tool()
+        first, second = proc.stderr.decode("utf-8", errors="replace").splitlines()
+        self.assertEqual((proc.returncode, proc.stdout), (1, b""))
+        self.assertRegex(first, r"^tree_fingerprint: git [a-z-]+ exited [0-9]+$")
+        self.assertIn(text, second)
+
+    def test_the_reason_names_no_untracked_entry(self):
+        """Its name is text that the repository chooses (TASK 149 R4.4)."""
+        tool, root, name = runpy.run_path(str(TOOL)), self.repo.path.resolve(), "$(touch PLANTED)"
+        (root / name).mkdir()
+        (root.parent / "outside").mkdir()
+        self.symlink(root / "out", root.parent / "outside", directory=True)
+        for entry in (name, f"out/{name}"):
+            with self.subTest(entry=entry):
+                with self.assertRaises(tool["NoValue"]) as caught:
+                    tool["untracked_content"](root, os.fsencode(entry))
+                self.assertNotIn(name, str(caught.exception))
+                self.assertEqual(caught.exception.detail, entry)
+
+    def test_the_run_writes_no_index_and_starts_no_hook(self):
+        """`git diff` refreshes the index when only the time of a file changed, and a hook follows. Every
+        command that reads the index starts the monitor of the configuration."""
+        ran = self.repo.path.parent / "hook-ran"
+        hook = self.repo.path / ".git" / "hooks" / "post-index-change"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text(f"#!/bin/sh\necho ran > '{ran.as_posix()}'\n", newline="\n")
+        hook.chmod(0o755)
+        # In quotes: the shell starts the monitor, and the directory has spaces in its name.
+        self.repo.git("config", "core.fsmonitor", f"'{hook.as_posix()}'")
+        before = self.repo.value()
+        os.utime(self.repo.path / "a.txt", (1, 1))
+        index = (self.repo.path / ".git" / "index").read_bytes()
+        self.assertEqual(self.repo.value(), before)
+        self.assertEqual((self.repo.path / ".git" / "index").read_bytes(), index)
+        self.assertFalse(ran.exists())
+
+    def test_a_new_time_is_no_edit_when_git_looks_for_copies(self):
+        lines = "".join(f"line {number}\n" for number in range(40))
+        (self.repo.path / "source.txt").write_text(lines, newline="\n")
+        self.repo.git("add", "source.txt")
+        self.repo.git("commit", "-q", "-m", "source")
+        (self.repo.path / "copy.txt").write_text(lines + "one more\n", newline="\n")
+        self.repo.git("add", "copy.txt")
+        self.repo.git("config", "diff.renames", "copies")
+        before = self.repo.value()
+        os.utime(self.repo.path / "source.txt", (1, 1))
+        self.assertEqual(self.repo.value(), before)
+
+    def test_the_run_fetches_and_asks_nothing(self):
+        with mock.patch.object(subprocess, "run", return_value=mock.Mock(stdout=b"")) as run:
+            runpy.run_path(str(TOOL))["git_bytes"](self.repo.path, "status")
+        env = run.call_args.kwargs["env"]
+        self.assertEqual({name: env.get(name) for name in
+                          ("GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL", "GIT_TERMINAL_PROMPT")},
+                         {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none", "GIT_TERMINAL_PROMPT": "0"})
+
+    def test_windows_starts_git_from_an_absolute_entry_of_path(self):
+        """A bare name would start a `git.exe` of the current directory, which is the repository."""
+        program = runpy.run_path(str(TOOL))["git_program"]
+        installed = self.repo.path.parent / "Git" / "cmd"
+        installed.mkdir(parents=True)
+        (installed / "git.exe").write_text("")
+        (self.repo.path / "git.exe").write_text("")
+        here = Path.cwd()
+        os.chdir(self.repo.path)
+        self.addCleanup(os.chdir, here)
+        with mock.patch.dict(os.environ, PATH=os.pathsep.join((".", "", str(installed)))):
+            self.assertEqual(program(windows=True), str(installed / "git.exe"))
+        # Python 3.11 to 3.13 raise there for an entry that the user may not read.
+        with (mock.patch.dict(os.environ, PATH=str(installed)),
+              mock.patch.object(Path, "is_file", side_effect=PermissionError("closed"))):
+            try:
+                self.assertEqual(program(windows=True), str(installed / "git.exe"))
+            except PermissionError:
+                self.fail("a closed entry of PATH ends the search")
+        with mock.patch.dict(os.environ, PATH="."), self.assertRaises(OSError):
+            program(windows=True)
+        self.assertEqual(program(windows=False), "git")
+
+    def test_a_closed_stderr_leaves_stdout_empty(self):
+        """A caller takes stdout for the value."""
+        outside = self.repo.path.parent / "plain"
+        outside.mkdir()
+        main = runpy.run_path(str(TOOL))["main"]
+        stdout = io.StringIO()
+        with (mock.patch.object(Path, "cwd", return_value=outside), mock.patch.object(sys, "stderr", None),
+              mock.patch.dict(os.environ, ENV), contextlib.redirect_stdout(stdout)):
+            self.assertEqual(main(), 1)
+        self.assertEqual(stdout.getvalue(), "")
+
     def test_unreadable_file_writes_no_fingerprint(self):
         (self.repo.path / "unreadable.txt").touch()
         main = runpy.run_path(str(TOOL))["main"]
@@ -265,6 +422,32 @@ class TestText(unittest.TestCase):
                 self.assertIn(phrase, flat)
         self.assertNotIn(DROPPED, flat)
         self.assertNotIn("formula", flat)
+        # TASK 149 R4.3: the second directory that the measurement leaves out.
+        self.assertIn("where `.agent` is a link inside the work tree also the directory `sessions` "
+                      "under its real path", flat)
+        # The second line of the message can hold a command that the repository chose.
+        self.assertIn("the first line of stderr names the reason", flat)
+        self.assertIn("do not copy it into a command or a brief", flat)
+
+
+class TestWindowsJobsRunThisFile(unittest.TestCase):
+    """TASK 149 R7: Git for Windows lists the paths that this file compares."""
+
+    def test_both_windows_jobs_run_it(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("PyYAML does not import: this test reads the workflow as YAML")
+        workflow = PROJECT_ROOT / ".github" / "workflows" / "framework-gates.yml"
+        jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+        for key in ("session-state-windows-floor", "session-state-windows-main"):
+            with self.subTest(job=key):
+                self.assertNotIn("if", jobs[key])
+                steps = [step for step in jobs[key]["steps"]
+                         if "tests/test_tree_fingerprint.py" in step.get("run", "").split()]
+                self.assertEqual(len(steps), 1)
+                self.assertEqual(steps[0]["run"].split()[:3], ["python", "-m", "pytest"])
+                self.assertFalse({"if", "continue-on-error"} & steps[0].keys())
 
 
 if __name__ == "__main__":

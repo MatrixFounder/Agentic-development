@@ -21,6 +21,8 @@ or `cp1252` on native Windows. Before TASK 139 seven calls of four scripts had n
   with no traceback, and exits as it does on UTF-8 (``TC-E9``, TASK 143);
 * `grade_figures.py` writes the `Δ_H` of its summary to a `cp1252` stream and exits 0
   (``TC-E10``, TASK 143);
+* `tree_fingerprint.py` and `vdd_review_state.py` set the error handler of both streams in the first
+  statement of `main()` (``TC-E11``, TASK 149 R8.3);
 * both Windows jobs of `framework-gates.yml` run this file (``TC-E6``, TASK 139 D6);
 * the listing takes a new file, and no test, eval, virtualenv, ignored file or tracked file gone
   from the work tree (``TC-E7``).
@@ -300,6 +302,18 @@ class TestTextEncoding(unittest.TestCase):
         self.assertNotIn("Traceback", run.stderr, run.stderr)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn("\\u0394", run.stdout)
+
+    def test_e11_the_vdd_tools_set_the_error_handler_first(self):
+        """Python writes stderr with `backslashreplace` by itself, so no run shows the call."""
+        for name in ("tree_fingerprint.py", "vdd_review_state.py"):
+            with self.subTest(script=name):
+                tree = ast.parse((ROOT / ".agent" / "tools" / name).read_text(encoding="utf-8"))
+                main = next(node for node in tree.body
+                            if isinstance(node, ast.FunctionDef) and node.name == "main")
+                first = main.body[1] if ast.get_docstring(main) else main.body[0]
+                self.assertEqual(ast.unparse(first), "for stream in (sys.stdout, sys.stderr):\n"
+                                 "    if hasattr(stream, 'reconfigure'):\n"
+                                 "        stream.reconfigure(errors='backslashreplace')")
 
     def test_e6_the_windows_jobs_run_this_check(self):
         try:

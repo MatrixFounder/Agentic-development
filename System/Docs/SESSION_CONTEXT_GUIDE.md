@@ -16,13 +16,15 @@ This document explains the mechanism, rationale, and configuration of the Sessio
     a workflow's own stop rules still apply.
 6.  **Disagreement Check**: At boot, when `current_task.name` and `docs/TASK.md` both carry a task ID and the IDs differ, the announcement says `Session state and docs/TASK.md disagree` and names both IDs. The user's request decides which task continues; otherwise the agent asks the operator. When either carries no task ID, the announcement names the H1 of `docs/TASK.md` beside the restored task.
 7.  **Write**: `update_state.py` writes the state to a temporary file in `.agent/sessions`, and moves it onto `latest.yaml` with `os.replace`. It refuses a link at the three entries of the state (TASK 128, §6).
-8.  **VDD resumption**: `.agent/sessions/vdd-review.json` retains the reserved round,
-    fingerprint and result for each task, under the name of its task file without `.md`. The single-task and chain workflows read it before
-    resuming, using [the checkpoint commands](../../.agent/skills/skill-session-state/SKILL.md#53-vdd-review-checkpoints).
-    A round without a fingerprint, as in a project without Git, is recorded with its reason and
-    is never approved: the operator accepts the task. An interrupted attempt still consumes a round. After a third attempt without approval,
-    the caller escalates. The operator can then reopen the task for another batch, and the entry
-    keeps the reason.
+8.  **VDD resumption**: `.agent/sessions/vdd-review.json` holds the review rounds of each VDD task under
+    its review key. The key is the name of its task file without `.md`, or for a task without a file the
+    archive name of the TASK and the plan id. `vdd-03-develop` and `vdd-05-run-full-task` read it before they
+    resume, by [the checkpoint rules](../../.agent/skills/skill-session-state/references/vdd-review-checkpoints.md).
+    One table there says from the entry, the completion record and the plan status whether a task is
+    completed. An interrupted attempt still consumes a round. A round without a fingerprint or without a
+    separate reviewer approves nothing. After such a round, and after three rounds without an approval,
+    the operator decides: `accept` ends the review, and `reopen` opens up to three more rounds and
+    removes the completion record. The entry keeps the decision.
 
 ## 2. Adversarial Analysis (The "Why")
 

@@ -16,6 +16,63 @@
 
 ## 🇺🇸 English Version (Primary)
 
+### **v3.59.0 — VDD review rounds are recorded, and only the operator accepts a task without an approval (TASK 149)**
+
+PR #6, PR #8 and PR #9 come from an outside contributor. TASK 149 finishes PR #6. Versions:
+`skill-session-state` 1.6, `skill-parallel-orchestration` 3.13, `skill-planning-format` 1.8,
+`skill-safe-commands` 1.7, `security-audit` 3.14.
+
+#### Added
+
+- **`/vdd-develop` dispatches a separate reviewer without the context of the build** (PR #6). Before, the
+  agent that built the task took the role of the critic.
+- **`vdd_review_state.py` records the review rounds of a VDD task** in `.agent/sessions/vdd-review.json`
+  (PR #6). `/vdd-develop` and `/vdd-develop-all` share the three rounds, and a new session continues the
+  count. Before, the agent counted the rounds itself.
+- **`tree_fingerprint.py` measures the reviewed tree** (PR #6). It replaces a shell formula, runs in
+  PowerShell and in a repository without commits, and leaves the session state out.
+- **`accept` and `reopen` record a decision of the operator.** `accept` ends the review of a task without
+  an approval, and the agent then merges and records the task. `reopen` opens up to three more rounds, for
+  an approved task too, and removes its completion record. Three `ask` rules make Claude Code prompt for
+  `accept`, `reopen` and `recover`, also in auto mode.
+- **One table says whether a task is completed**, from its entry, its completion record and its plan
+  status. When they disagree, the agent asks the user. It stands in
+  `skill-session-state/references/vdd-review-checkpoints.md`.
+- **Each task of a plan without task files has its own review key**, such as
+  `task-145-plan-status-dropped.2`. The archive name alone would give all of them one approval.
+- **Four allow rules**: the fingerprint, and the commands `show`, `start` and `finish`.
+- **`security-audit` lists its tools before a scan**, the missing ones too (PR #9).
+- **Both Windows jobs of CI run the tests of the fingerprint.**
+
+#### Changed
+
+- **A review selects its runtime by a confirmed hint, then by the live tools, then by the installed
+  files** (PR #6). Before, the installed files decided, and only a note in `AGENTS.md` kept Codex from the
+  Claude Code reference.
+- **`/vdd-multi` separates a mismatch of the fingerprints from a missing one** (PR #8). For a missing
+  one it reports the findings as unverified, and the verdict is `UNVERIFIED`. `/full` stops on it.
+- **The Codex critics declare no `sandbox_mode`** (PR #8). The Codex documentation says that a custom
+  role inherits the policy of the parent session.
+- **The planting rule depends on the role.** A code reviewer plants in a copy, or in place with a proven
+  restore. A critic or a security auditor plants in a copy only.
+- **The plan example and the plan template number the tasks by the TASK ID** (PR #6), such as `146.1`.
+
+#### Fixed
+
+- **`security-audit` starts npm and yarn on Windows** (PR #9). Before, the scan reported them as not
+  installed.
+
+#### Migration
+
+- Where no separate reviewer can run, a review ends as `rejected` or `unverified`. Each task of
+  `/vdd-develop-all` then waits for the user. Before, such a review could approve.
+- A running `/vdd-develop-all` chain can hold completed tasks such as `Task 146.1`. The workflow asks
+  once whether they are completed, and records their review keys.
+- An installed project keeps its own `.claude/settings.json`. Copy the four allow rules and the three
+  `ask` rules there. Without the allow rules, Claude Code prompts for each command of a review round.
+  Without the `ask` rules, a broader allow rule can let `accept` or `reopen` run without a prompt.
+- Restart the session after the update: two TIER 0 skills and `AGENTS.md` changed.
+
 ### **v3.58.2 — The reference checker works on Windows, and `--fix` changes only line numbers (TASK 147)**
 
 Fixes in `check_positional_refs.py` of `documentation-standards`, and in `security-audit`. PR #7 and

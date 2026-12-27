@@ -6,7 +6,7 @@ a sentinel file when it runs. The planted names are each top-level module that t
 siblings import, ``__future__``, and ``msvcrt``, ``_winapi``, ``fcntl`` and ``_wmi``, for which the
 standard library probes on the platforms that lack them.
 
-* ``TC-AL1``: each of the 14 scripts, with arguments that reach its work: its exit code equals that
+* ``TC-AL1``: each of the 16 scripts, with arguments that reach its work: its exit code equals that
   of a run with nothing planted, which ends with the exit code of `SCRIPTS` and without a
   traceback, and no sentinel exists.
 * ``TC-AL2``: each script that loads siblings, with a package and an extension module planted
@@ -19,7 +19,7 @@ standard library probes on the platforms that lack them.
   ``tests/installer/`` under a standard-library name is not chosen during the discovery; ``_wmi``,
   ``msvcrt`` and ``_winapi`` planted there answer no probe; a ``_base.py`` planted in ``tests/``
   does not stand in for the installer tests' helper.
-* ``TC-AL5``: none of the 14 scripts holds ``from __future__`` or inserts a directory into
+* ``TC-AL5``: none of the 16 scripts holds ``from __future__`` or inserts a directory into
   ``sys.path`` at module level, and each runs the guard before any import but ``os`` and ``sys``.
   The guard is one code in every copy, the three older ones of ``update_state.py``,
   ``archive_move.py`` and ``rebase_links.py`` among them; the comment above it and ``_load`` are
@@ -66,6 +66,17 @@ SCRIPTS = {
         exit=0,
         path=".agent/tools/task_id_tool.py", copy=[".agent/tools/task_id_tool.py"], siblings=(),
         files={"docs/tasks/.keep": ""}, args=["demo", "--proposed-id", "1", "--no-correction"]),
+    # The files of a Git repository without commits, which `git` reads as one (TASK 149 R8.2).
+    "tree_fingerprint": dict(
+        exit=0,
+        path=".agent/tools/tree_fingerprint.py", copy=[".agent/tools/tree_fingerprint.py"],
+        siblings=(), files={".git/HEAD": "ref: refs/heads/main\n", ".git/objects/.keep": "",
+                            ".git/refs/.keep": "", "a.md": "a\n"}, args=[]),
+    "vdd_review_state": dict(
+        exit=0,
+        path=".agent/tools/vdd_review_state.py",
+        copy=[".agent/tools/vdd_review_state.py", f"{S}/skill-session-state/scripts/update_state.py"],
+        siblings=(), files={}, args=["show", "--task", "task-1-demo"]),
     "check_prompt_references": dict(
         exit=0,
         path="System/scripts/check_prompt_references.py",
@@ -197,6 +208,7 @@ class _Harness(unittest.TestCase):
     def run_script(self, root, script, args):
         env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(self.tmp), HOME=str(self.tmp))
         env.pop("PYTHONPATH", None)
+        env.pop("CLAUDE_PROJECT_DIR", None)
         # The child writes in the codec of its own stream (TASK 143); decode it explicitly.
         return subprocess.run([sys.executable, str(script), *args], cwd=str(root), env=env,
                               capture_output=True, text=True, encoding="utf-8",
@@ -347,7 +359,8 @@ class TestRunTestsDiscovery(_Harness):
 #: The guarded scripts by the form of their guard: A removes the directory only; B also turns off
 #: bytecode and loads its siblings by path; C, the test runner, has the code of B and its own
 #: comment. The older copies of TASK 112, 115 and 127 join them, by code only.
-GUARD_A = [SCRIPTS[n]["path"] for n in ("scan_register", "task_id_tool", "check_prompt_references",
+GUARD_A = [SCRIPTS[n]["path"] for n in ("scan_register", "task_id_tool", "tree_fingerprint",
+                                        "vdd_review_state", "check_prompt_references",
                                         "doctor", "security_lint", "smoke_workflows",
                                         "validate_skills")]
 GUARD_B = [SCRIPTS[n]["path"] for n in ("selftest_scan", "lint_mermaid", "plan_gantt", "init_skill",

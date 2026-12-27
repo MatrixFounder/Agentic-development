@@ -243,7 +243,7 @@ POINTERS = {
         passed".""",
     ),
     "System/Docs/SKILLS.md": (
-        """| **`security-audit`** | Vulnerability assessment v3.13 (two-layer model: deterministic
+        """| **`security-audit`** | Vulnerability assessment v3.14 (two-layer model: deterministic
         regex floor + LLM semantic pass): OWASP Top 10:2025 (final taxonomy, 2021→2025 mapping
         table included), **MCP/agentic (OWASP ASI Top 10 2026)** — config provenance,
         auto-approve, unpinned servers, tool-poisoning heuristics, smart contracts (Solidity

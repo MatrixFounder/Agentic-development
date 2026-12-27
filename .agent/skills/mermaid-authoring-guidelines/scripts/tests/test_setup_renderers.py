@@ -39,9 +39,14 @@ BUILD = "156.0.8078.80"
 #: v10 overrides the puppeteer of mermaid-cli 10.9.1 with the one of v11 and v12 (TASK 110 R7.1,
 #: TASK 129 R3.2).
 PUPPETEER = {"v10": "25.16.0", "v11": "25.16.0", "v12": "25.16.0"}
-#: The overrides of each renderer manifest (TASK 129 R3.1).
-DOMPURIFY = "3.4.17"
+#: The overrides of the renderer manifests (TASK 129 R3.1, TASK 150 R1). The lockfile of v10 holds no
+#: es-toolkit. On 2026-12-27 `npm audit` did not report four high advisories of ws, fixed in 8.23.4,
+#: and a medium one of modern-tar, fixed in 0.8.7.
+DOMPURIFY = "3.5.2"
 KATEX = "0.18.10"
+MODERN_TAR = "0.8.7"
+WS = "8.23.4"
+ES_TOOLKIT = {"v11": "1.54.0", "v12": "1.54.0"}
 HASH_VARIABLE = "MERMAID_RENDER_BROWSER_SHA256"
 
 FAKE_MMDC = """#!/bin/sh
@@ -577,32 +582,59 @@ def _package_name(key, entry):
     return entry.get("name") or key.rpartition("node_modules/")[2]
 
 
+def _overrides(tag):
+    """The overrides that the manifest of a renderer holds, as a mapping of package to version."""
+    versions = {"dompurify": DOMPURIFY, "katex": KATEX, "modern-tar": MODERN_TAR, "ws": WS,
+                "mermaid": NOTATION["renderers"]["installs"][tag]["mermaid"]}
+    if tag in ES_TOOLKIT:
+        versions["es-toolkit"] = ES_TOOLKIT[tag]
+    if tag == "v10":
+        versions["puppeteer"] = PUPPETEER[tag]
+    return versions
+
+
+def _locked_versions(tag):
+    """The lockfile entries that the pins of a renderer fix, with their versions."""
+    expected = {"node_modules/" + name: version for name, version in _overrides(tag).items()}
+    expected["node_modules/puppeteer"] = PUPPETEER[tag]
+    expected["node_modules/@mermaid-js/mermaid-cli"] = NOTATION["renderers"]["installs"][tag]["cli"]
+    return expected
+
+
+def _stray_copies(tag, packages):
+    """The entries of a pinned package outside its one place, and any es-toolkit of v10."""
+    names = ("dompurify", "katex", "modern-tar", "puppeteer", "ws", "es-toolkit")
+    expected = _locked_versions(tag)
+    return [key for key, entry in packages.items()
+            if key not in expected and _package_name(key, entry) in names]
+
+
 class TestLockfileOverrides(unittest.TestCase):
-    """TC-L1 (TASK 129 R3.1-R3.3, A4): each lockfile holds the overridden and pinned versions."""
+    """TC-L1 (TASK 129 R3.1-R3.3, TASK 150 R4): each lockfile holds the overridden and pinned versions."""
 
     def test_l1_each_lockfile_holds_the_overridden_versions(self):
         for tag in sorted(NOTATION["renderers"]["installs"]):
-            with self.subTest(tag=tag):
-                manifest = json.loads((ASSETS / tag / "package.json").read_text(encoding="utf-8"))
-                overrides = manifest.get("overrides", {})
-                self.assertEqual(overrides.get("dompurify"), DOMPURIFY)
-                self.assertEqual(overrides.get("katex"), KATEX)
-                lock = json.loads((ASSETS / tag / "package-lock.json").read_text(encoding="utf-8"))
-                packages = lock["packages"]
-                pinned = NOTATION["renderers"]["installs"][tag]
-                expected = {
-                    "node_modules/dompurify": DOMPURIFY,
-                    "node_modules/katex": KATEX,
-                    "node_modules/puppeteer": PUPPETEER[tag],
-                    "node_modules/mermaid": pinned["mermaid"],
-                    "node_modules/@mermaid-js/mermaid-cli": pinned["cli"],
-                }
-                for key, version in expected.items():
-                    self.assertEqual(packages.get(key, {}).get("version"), version, key)
-                copies = [key for key, entry in packages.items()
-                          if key not in expected
-                          and _package_name(key, entry) in ("dompurify", "katex", "puppeteer")]
-                self.assertEqual(copies, [])
+            manifest = json.loads((ASSETS / tag / "package.json").read_text(encoding="utf-8"))
+            lock = json.loads((ASSETS / tag / "package-lock.json").read_text(encoding="utf-8"))
+            packages = lock["packages"]
+            with self.subTest(tag=tag, part="manifest"):
+                self.assertEqual(manifest.get("overrides"), _overrides(tag))
+            with self.subTest(tag=tag, part="lockfile"):
+                expected = _locked_versions(tag)
+                locked = {key: packages.get(key, {}).get("version") for key in expected}
+                self.assertEqual(locked, expected)
+            with self.subTest(tag=tag, part="copies"):
+                self.assertEqual(_stray_copies(tag, packages), [])
+
+    def test_a_second_copy_is_named(self):
+        nested = "node_modules/x/node_modules/"
+        aliased = {"node_modules/other": {"name": "ws", "version": "8.22.0"}}
+        self.assertEqual(_stray_copies("v11", {nested + "ws": {}}), [nested + "ws"])
+        self.assertEqual(_stray_copies("v12", {nested + "es-toolkit": {}}), [nested + "es-toolkit"])
+        self.assertEqual(_stray_copies("v12", {nested + "modern-tar": {}}), [nested + "modern-tar"])
+        self.assertEqual(_stray_copies("v10", {"node_modules/es-toolkit": {}}), ["node_modules/es-toolkit"])
+        self.assertEqual(_stray_copies("v10", aliased), ["node_modules/other"])
+        self.assertEqual(_stray_copies("v11", {"node_modules/es-toolkit": {}, "node_modules/ws": {}}), [])
 
 
 #: The ranges of mermaid-cli that GHSA-fjh9-vh7p-qj59 covers, each as [first, fixed) of releases.

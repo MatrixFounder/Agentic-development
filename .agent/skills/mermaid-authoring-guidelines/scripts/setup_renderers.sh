@@ -53,21 +53,28 @@
 # The overrides of the v10 package.json replace the puppeteer 19.11.1 of mermaid-cli 10.9.1 with
 # 25.16.0, the version of v11 and v12 (TASK 110 R7.1, TASK 129 R3.2). 19.11.1 pinned extract-zip
 # 2.0.1, tar-fs 2.1.1 and ws 8.13.0: 6 high advisories (npm audit, 2026-10-03), and extract-zip
-# has no release with a fix. The overrides of each package.json also set dompurify to 3.4.17 and
-# katex to 0.18.10 (TASK 129 R3.1). With these versions npm audit reports no advisory for the
-# three lockfiles (2026-10-27, and 2026-11-08 after TASK 144). The render page takes no script
-# from those two packages. It runs the copies that other packages embed, which advisories cover
-# (WI-41):
+# has no release with a fix. The overrides of each package.json also set katex to 0.18.10
+# (TASK 129 R3.1), dompurify to 3.5.2, modern-tar to 0.8.7 and ws to 8.23.4, and those of v11 and
+# v12 set es-toolkit to 1.54.0 (TASK 150 R1). With these versions npm audit reports no advisory for
+# the three lockfiles (2026-12-27). npm audit did not report on that day four high advisories of the
+# ws repository, fixed in 8.23.4, and a medium one of modern-tar, fixed in 0.8.7. The render page
+# takes no script from dompurify, katex and es-toolkit. It runs the copies that other packages
+# embed, and the ranges of advisories cover their versions (WI-41):
 #   v10  mermaid 10.9.8                                   DOMPurify 3.4.2   KaTeX 0.16.45
 #   v11  mermaid 11.17.2, @mermaid-js/layout-elk 0.2.3    DOMPurify 3.4.12  KaTeX 0.16.47
 #   v11  @mermaid-js/mermaid-zenuml 0.2.3                 DOMPurify 3.3.1
 #   v12  mermaid 12.1.0                                   DOMPurify 3.4.12  KaTeX 0.16.47
 #   v12  @mermaid-js/mermaid-zenuml 1.0.1                 DOMPurify 3.3.1
+# mermaid 10.9.8 also embeds js-yaml 4.1.0. mermaid 11.17.2, layout-elk 0.2.3 and mermaid 12.1.0
+# embed js-yaml 4.3.0 and es-toolkit 1.45.1. They hold none of the functions that the four
+# advisories covering es-toolkit 1.45.1 name.
 # On 2026-10-05 every reference figure rendered in v10 with the metrics measured under 19.11.1
 # (TASK 110). On 2026-10-27 every reference figure rendered in v10, v11 and v12 with the status and
 # the metrics it had with puppeteer 25.12.0 (TASK 129 R3.5). On 2026-11-08 every reference figure
 # rendered in v10, v11 and v12 with mermaid-cli 11.17.1 and 12.2.0, the releases that fix
 # GHSA-fjh9-vh7p-qj59, with the status and the metrics it had with 11.17.0 and 12.0.0 (TASK 144).
+# On 2026-12-27 every reference figure rendered in v10, v11 and v12 with the status and the metrics
+# it had with dompurify 3.4.17, modern-tar 0.8.6, ws 8.22.0 and es-toolkit 1.52.0 (TASK 150 R2).
 #
 # Usage: setup_renderers.sh [--forward] [--dry-run]
 #   --dry-run writes nothing: it checks node and the install home (a home inside a git work

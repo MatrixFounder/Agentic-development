@@ -12,6 +12,21 @@ component: '.agent/skills/mermaid-authoring-guidelines'
 
 # WI-64 — The forward check on mermaid 12.3 or later
 
+> **Note 2026-12-27 (TASK 150).** The latest release of 12.x is 12.4.1 (2026-12-01), and 13.0.0 came
+> out on 2026-12-16. 12.4.1 is the first patch of a 12.x minor, 4 days after 12.4.0. That lies inside
+> the 14 days below.
+>
+> - Start condition 3 holds: 12.1.0 is three minor releases behind. Its target is 12.4.1.
+> - Start condition 2 holds from 2026-12-30. Its target is 13. mermaid-cli 12.2.0, the latest one,
+>   asks for mermaid `^12.2.0`, so 13 has no renderer here yet.
+> - A trial of 12.4.1 with mermaid-cli 12.2.0 outside the repository rendered the 51 figures of
+>   `references/` and the KaTeX probe of TASK 129. Two figures differ from 12.1.0. In figure 1 of
+>   `paired-examples.md` the height falls from 951.3 to 910 px, and two edges run further through a node
+>   and a label. In figure 4 of `renderer-facts.md` the edge through a label is gone.
+> - The trial did not measure again the facts that this item lists.
+> - **Decision, operator (TASK 150 D7).** v12 stays on 12.1.0, although start condition 3 holds. The move
+>   waits for a mermaid-cli that supports mermaid 13, and its target is 13.
+
 **Signal.** The forward check (`render_check.py --forward`, tag `v12`) renders with mermaid
 12.1.0. On 2026-11-08 the latest release is 12.3.0, and 13.0.0-alpha.1 is published. TASK 144
 kept 12.1.0 with mermaid-cli 12.2.0 (D2): mermaid 12.2.0 and 12.3.0 change the layout engine.

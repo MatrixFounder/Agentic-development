@@ -16,6 +16,43 @@
 
 ## 🇺🇸 English Version (Primary)
 
+### **v3.59.1 — The Mermaid renderer lockfiles hold no package with a published high advisory (TASK 150)**
+
+Version: `mermaid-authoring-guidelines` 1.3.
+
+#### Fixed
+
+- **The renderer lockfiles carry fixed versions of four packages.** `npm audit` reported high
+  advisories in `dompurify` 3.4.17 and `ws` 8.22.0 (v10, v11, v12) and in `es-toolkit` 1.52.0 (v11,
+  v12). The manifests now override `dompurify` with 3.5.2, `ws` with 8.23.4 and `es-toolkit` with
+  1.54.0. `npm audit` reports no advisory for the three lockfiles (2026-12-27).
+- **`ws` 8.23.4 also fixes four high advisories that `npm audit` does not report yet**:
+  GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525. 8.23.0, the
+  first version that `npm audit` accepts, lies in the range of all four. `modern-tar` 0.8.7, through
+  puppeteer, fixes the medium GHSA-j623-49p3-cqv8, which `npm audit` does not report either.
+
+The 51 reference figures and a KaTeX probe figure render in v10, v11 and v12 with the status and the
+metrics they had before.
+
+#### Changed
+
+- **The lockfile test checks `ws`, `modern-tar` and `es-toolkit`** as it checks `dompurify` and `katex`:
+  the locked version and no second copy. It compares all overrides of a manifest, `mermaid` included.
+
+#### Notes
+
+- **The render page still runs older copies of DOMPurify, KaTeX and js-yaml**, which mermaid,
+  `layout-elk` and `mermaid-zenuml` embed. The overrides do not reach them. High advisories cover each
+  copy of two libraries: DOMPurify 3.4.2 in v10, 3.4.12 and 3.3.1 in v11 and v12, and js-yaml 4.1.0 in
+  v10, 4.3.0 in v11 and v12. No release of mermaid 10, 11 or 12, and no release of `mermaid-zenuml`,
+  embeds fixed versions. WI-41 stays open for them.
+
+#### Migration
+
+- **Run `setup_renderers.sh` again**, with `--forward` for v12. `render_check.py` refuses an install
+  whose lockfile stamp differs from the committed lockfile, and the tests of the skill that render
+  skip with such an install.
+
 ### **v3.59.0 — VDD review rounds are recorded, and only the operator accepts a task without an approval (TASK 149)**
 
 PR #6, PR #8 and PR #9 come from an outside contributor. TASK 149 finishes PR #6. Versions:

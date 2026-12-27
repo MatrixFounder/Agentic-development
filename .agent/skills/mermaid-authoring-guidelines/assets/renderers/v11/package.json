@@ -12,8 +12,11 @@
     "puppeteer": "25.16.0"
   },
   "overrides": {
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.2",
+    "es-toolkit": "1.54.0",
     "katex": "0.18.10",
-    "mermaid": "11.17.2"
+    "mermaid": "11.17.2",
+    "modern-tar": "0.8.7",
+    "ws": "8.23.4"
   }
 }
